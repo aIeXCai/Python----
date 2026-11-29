@@ -91,6 +91,14 @@ export EXECUTION_REQUIRE_HEALTHY_RUNNER=false
 # 打字练习使用正式题库（随包携带，首次启动导入；否则题池为空）
 export TYPING_PRACTICE_FORMAL=true
 
+# 题目配图放 data/ 里：app/ 每次发布都会被源码覆盖，图片留在 app/media 会丢。
+export DJANGO_MEDIA_ROOT="$DATA/media"
+mkdir -p "$DJANGO_MEDIA_ROOT"
+if [ -d "$ROOT/app/media" ] && [ -z "$(ls -A "$DJANGO_MEDIA_ROOT" 2>/dev/null)" ]; then
+    cp -a "$ROOT/app/media/." "$DJANGO_MEDIA_ROOT/" 2>/dev/null || true
+    echo "[start] 已把 app/media 的历史图片搬迁到 data/media"
+fi
+
 cd "$ROOT/app"
 
 # 沙箱重启会保留上一次发布遗留的 gunicorn：它仍占着 8000，新进程 bind 失败后退出，

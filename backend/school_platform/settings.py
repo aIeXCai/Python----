@@ -236,7 +236,9 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 # Media files（上传的课件、quiz JSON等）
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+# 允许用 DJANGO_MEDIA_ROOT 指到持久化目录。线上发布包每次都会用源码覆盖 app/，
+# 图片留在 BASE_DIR/media 会随发布丢失，因此 start.sh 里指向 data/media。
+MEDIA_ROOT = Path(os.environ.get('DJANGO_MEDIA_ROOT') or (BASE_DIR / 'media'))
 
 # AI课题目目录（与 server.py 共用，在 backend/ 的上一层）
 PROBLEMS_DIR = BASE_DIR.parent / 'problems'
