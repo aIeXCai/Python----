@@ -82,7 +82,9 @@ export default function Tab0Units({
               ) : (
                 <>
                   <span style={{ fontWeight: 700, fontSize: 15, color: '#333' }}>{big.display_name || big.name}</span>
-                  <span style={{ marginLeft: 8, fontSize: 12, color: '#888' }}>{big.question_count} 题 · {big.sections?.length || 0} 小节</span>
+                  <span style={{ marginLeft: 8, fontSize: 12, color: '#888' }}>
+                    {big.question_count} 选择 · {big.operation_question_count || 0} 操作 · {big.sections?.length || 0} 小节
+                  </span>
                 </>
               )}
             </div>
@@ -118,7 +120,9 @@ export default function Tab0Units({
                   ) : (
                     <>
                       <span style={{ fontSize: 13, color: '#555', flex: 1 }}>{sec.display_name || sec.name}</span>
-                      <span style={{ fontSize: 12, color: '#aaa' }}>{sec.question_count} 题</span>
+                      <span style={{ fontSize: 12, color: '#aaa' }}>
+                        {sec.question_count} 选择 · {sec.operation_question_count || 0} 操作
+                      </span>
                       <button onClick={() => setEditUnit({ id: sec.id, name: sec.name, display_name: sec.display_name || '', parent: sec.parent })}
                         style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#17a2b8', padding: 2 }}><Edit2 size={14} /></button>
                       <button onClick={() => deleteUnit(sec.id)}

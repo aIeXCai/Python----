@@ -25,6 +25,11 @@ export default defineConfig({
         target: 'http://127.0.0.1:8080',
         changeOrigin: true,
       },
+      // 题干配图走 /media/，不代理的话学生机在学生端会看到裂图
+      '/media': {
+        target: 'http://127.0.0.1:8080',
+        changeOrigin: true,
+      },
     },
   },
   optimizeDeps: {

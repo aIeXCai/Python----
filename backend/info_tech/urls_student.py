@@ -4,6 +4,7 @@ from .views_student import (
     QuizListView, QuizDetailView,
     QuizAttemptView, QuizAttemptAnswersView, QuizAttemptSubmitView,
     LegacyQuizSubmitView, QuizResultView,
+    HexDrawView, HexStateView, HexSkipView, HexActionView,
 )
 
 urlpatterns = [
@@ -12,6 +13,10 @@ urlpatterns = [
     path('quizzes/<int:pk>/attempt/', QuizAttemptView.as_view(), name='info-quiz-attempt'),
     path('quizzes/<int:pk>/attempt/answers/', QuizAttemptAnswersView.as_view(), name='info-quiz-attempt-answers'),
     path('quizzes/<int:pk>/attempt/submit/', QuizAttemptSubmitView.as_view(), name='info-quiz-attempt-submit'),
+    path('quizzes/<int:pk>/hex/draw/', HexDrawView.as_view(), name='info-quiz-hex-draw'),
+    path('quizzes/<int:pk>/hex/state/', HexStateView.as_view(), name='info-quiz-hex-state'),
+    path('quizzes/<int:pk>/hex/skip/', HexSkipView.as_view(), name='info-quiz-hex-skip'),
+    path('quizzes/<int:pk>/hex/use/', HexActionView.as_view(), name='info-quiz-hex-use'),
     path('quizzes/<int:pk>/submit/', LegacyQuizSubmitView.as_view(), name='info-quiz-submit-legacy'),
     path('quizzes/<int:pk>/result/', QuizResultView.as_view(), name='info-quiz-result'),
 ]

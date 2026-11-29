@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { BookOpen, ClipboardList, BarChart2, ListChecks, X, Home } from 'lucide-react'
+import { BookOpen, ClipboardList, BarChart2, ListChecks, ListOrdered, X, Home } from 'lucide-react'
 import { API_BASE_URL } from '../../api/config.js'
 
 import Tab0Units from './tabs/Tab0Units'
 import Tab1Questions from './tabs/Tab1Questions'
+import OperationQuestionsTab from './tabs/OperationQuestionsTab'
 import Tab2Sessions from './tabs/Tab2Sessions'
 import Tab3Stats from './tabs/Tab3Stats'
 
@@ -26,7 +27,8 @@ const scoreColor = s => {
 // ── 样式常量 ────────────────────────────────────────────────────────────────
 const TABS = [
   { key: 'units', label: '单元管理', icon: ListChecks },
-  { key: 'questions', label: '题库管理', icon: BookOpen },
+  { key: 'questions', label: '选择题库', icon: BookOpen },
+  { key: 'operations', label: '操作题库', icon: ListOrdered },
   { key: 'sessions', label: '小测管理', icon: ClipboardList },
   { key: 'stats', label: '成绩统计', icon: BarChart2 },
 ]
@@ -85,6 +87,8 @@ export default function InfoAdmin() {
   const [sForm, setSForm] = useState({
     name: '', grade: initialGrade, units: [], duration: 30,
     question_count: 10, difficulty_ratio: { easy: 10 }, visible_classes: [],
+    choice_points: 0, operation_points: 0,
+    operation_questions: [],
   })
   const [sMsg, setSMsg] = useState({ type: '', text: '' })
   const [sSaving, setSSaving] = useState(false)
@@ -369,7 +373,13 @@ export default function InfoAdmin() {
 
   const openNewSession = grade => {
     // 列表里已按年级筛选时，新建小测默认落在该年级，省得再选一次
-    setSForm({ name: '', grade: grade || unitGradeFilter, units: [], duration: 30, question_count: 10, difficulty_ratio: { easy: 10 }, visible_classes: [] })
+    setSForm({
+      name: '', grade: grade || unitGradeFilter, units: [], duration: 30, question_count: 10,
+      difficulty_ratio: { easy: 10 }, visible_classes: [],
+      choice_points: 0, operation_points: 0,
+      hex_enabled: true, hex_gold_rate: 33, hex_purple_rate: 17, hex_disabled_cards: [],
+      operation_questions: [],
+    })
     setSMsg({ type: '', text: '' })
     setSModal({ open: true, mode: 'create', data: null })
   }
@@ -381,9 +391,16 @@ export default function InfoAdmin() {
       grade: s.grade || s.visible_grades?.[0] || '七年级',
       units: s.units || [],
       duration: s.time_limit || 30,
-      question_count: s.num_questions || 10,
-      difficulty_ratio: s.difficulty_ratio || { easy: 10 },
+      question_count: s.num_questions || 0,
+      difficulty_ratio: s.difficulty_ratio || {},
       visible_classes: s.visible_classes || [],
+      choice_points: Number.isFinite(s.choice_points) ? s.choice_points : 0,
+      operation_points: Number.isFinite(s.operation_points) ? s.operation_points : 0,
+      hex_enabled: s.hex_enabled !== false,
+      hex_gold_rate: Number.isFinite(s.hex_gold_rate) ? s.hex_gold_rate : 33,
+      hex_purple_rate: Number.isFinite(s.hex_purple_rate) ? s.hex_purple_rate : 17,
+      hex_disabled_cards: s.hex_disabled_cards || [],
+      operation_questions: s.operation_questions || [],
     })
     setSMsg({ type: '', text: '' })
     setSModal({ open: true, mode: 'edit', data: s })
@@ -398,11 +415,18 @@ export default function InfoAdmin() {
         title:            sForm.name,
         units:            sForm.units,                    // [unit_id, ...] 多选
         num_questions:    sForm.question_count,
-        difficulty_ratio: sForm.difficulty_ratio || { easy: 10 },
+        operation_questions: sForm.operation_questions || [],
+        choice_points:    Number(sForm.choice_points) || 0,
+        operation_points: Number(sForm.operation_points) || 0,
+        difficulty_ratio: sForm.question_count ? (sForm.difficulty_ratio || { easy: sForm.question_count }) : {},
         time_limit:       sForm.duration,
         is_visible:       false,
         visible_grades:   sForm.grade ? [sForm.grade] : [],
         visible_classes:  sForm.visible_classes || [],
+        hex_enabled:        sForm.hex_enabled !== false,
+        hex_gold_rate:      Number.isFinite(sForm.hex_gold_rate) ? sForm.hex_gold_rate : 33,
+        hex_purple_rate:    Number.isFinite(sForm.hex_purple_rate) ? sForm.hex_purple_rate : 17,
+        hex_disabled_cards: sForm.hex_disabled_cards || [],
       }
       const url = sModal.mode === 'edit'
         ? `${API}/admin/info/sessions/${sModal.data.id}/`
@@ -571,6 +595,13 @@ export default function InfoAdmin() {
             handleSelectAll={handleSelectAll} handleSelectOne={handleSelectOne}
             handleBatchDelete={handleBatchDelete}
             API={API} token={token}
+          />
+        )}
+
+        {tab === 'operations' && (
+          <OperationQuestionsTab
+            API={API} headers={headers}
+            initialGrade={qGradeFilter || currentUser.managed_grade || '七年级'}
           />
         )}
 

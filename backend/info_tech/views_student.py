@@ -1,19 +1,25 @@
+from django.db import transaction
+from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .hex_services import HexError, designate_skip, draw_for_student, hex_state
+from .hex_cards import SWAP_CARDS
+from .hex_actions import use_interactive_hex
 from .models import Question, QuizSession, QuizSubmission
 from .permissions import IsStudent
 from .quiz_services import (
     QuizServiceError,
     SETTLED_STATUSES,
+    _remaining_seconds,
     attempt_student_payload,
     get_current_attempt,
     save_answers,
     start_or_resume_attempt,
     submit_attempt,
 )
-from .quiz_snapshot import result_payload
-from .serializers import QuizAttemptAnswersSerializer
+from .quiz_snapshot import result_payload, student_snapshot_questions
+from .serializers import QuizAttemptAnswersSerializer, QuizHexActionSerializer
 
 
 def quiz_error_response(exc):
@@ -76,7 +82,8 @@ class QuizListView(APIView):
                 'id': session.id,
                 'title': session.title,
                 'unit_names': [unit.display_name for unit in session.units.all()],
-                'num_questions': session.num_questions,
+                # 纯操作题小测的 num_questions 是 0，学生端要看到「4 题」而不是「0 题」
+                'num_questions': (session.num_questions or 0) + session.operation_questions.count(),
                 'time_limit': session.time_limit,
                 'status': session.status,
                 'is_visible': session.status == QuizSession.STATUS_OPEN,
@@ -111,7 +118,7 @@ class QuizDetailView(APIView):
         return Response({
             'session_id': session.pk,
             'title': session.title,
-            'num_questions': session.num_questions,
+            'num_questions': (session.num_questions or 0) + session.operation_questions.count(),
             'time_limit': session.time_limit,
             'status': session.status,
         })
@@ -154,16 +161,17 @@ class QuizAttemptAnswersView(APIView):
         try:
             attempt = save_answers(
                 request.user, pk, data['attempt_id'], data['revision'], data['answers'],
+                backup_answers=data.get('backup_answers'),
             )
-            payload = attempt_student_payload(attempt)
+            now = timezone.now()
             return Response({
                 'attempt_id': attempt.pk,
                 'status': attempt.status,
                 'revision': attempt.answer_revision,
                 'saved_answers': attempt.answers,
-                'server_time': payload['server_time'],
+                'server_time': now,
                 'deadline_at': attempt.deadline_at,
-                'remaining_seconds': payload['remaining_seconds'],
+                'remaining_seconds': _remaining_seconds(attempt, now),
             })
         except QuizServiceError as exc:
             return quiz_error_response(exc)
@@ -183,19 +191,117 @@ class QuizAttemptSubmitView(APIView):
         try:
             attempt = submit_attempt(
                 request.user, pk, data['attempt_id'], data['revision'], data['answers'],
+                backup_answers=data.get('backup_answers'),
             )
             return Response({
                 'attempt_id': attempt.pk,
                 'submission_id': attempt.pk,
                 'status': attempt.status,
                 'score': attempt.score,
+                'points': attempt.points,
+                'max_points': attempt.max_points,
                 'correct_count': attempt.correct_count,
                 'total_count': attempt.total_count,
                 'submitted_at': attempt.submitted_at,
+                'hex_card': attempt.hex_card,
                 'result_url': f'/api/info/quizzes/{pk}/result/',
             })
         except QuizServiceError as exc:
             return quiz_error_response(exc)
+
+
+def hex_error_response(exc):
+    return Response(
+        {'error': exc.message, 'code': exc.code, **exc.extra},
+        status=exc.http_status,
+    )
+
+
+class HexDrawView(APIView):
+    """学生抽一张海克斯。已抽过直接返回同一张（幂等），refresh=true 走积分刷新预留路径。"""
+
+    permission_classes = [IsStudent]
+
+    def post(self, request, pk):
+        refresh = bool(request.data.get('refresh'))
+        try:
+            attempt, created = draw_for_student(request.user, pk, refresh=refresh)
+        except HexError as exc:
+            return hex_error_response(exc)
+        return Response({
+            'hex': hex_state(attempt),
+            'created': created,
+            'deadline_at': attempt.deadline_at,
+            'server_time': timezone.now(),
+            'remaining_seconds': _remaining_seconds(attempt),
+        }, status=201 if created else 200)
+
+
+class HexStateView(APIView):
+    """当前作答的海克斯状态，用于刷新页面后恢复卡面。"""
+
+    permission_classes = [IsStudent]
+
+    def get(self, request, pk):
+        try:
+            attempt = get_current_attempt(request.user, pk)
+        except QuizServiceError as exc:
+            return quiz_error_response(exc)
+        return Response({
+            **hex_state(attempt),
+            'deadline_at': attempt.deadline_at,
+            'server_time': timezone.now(),
+            'remaining_seconds': _remaining_seconds(attempt),
+        })
+
+
+class HexSkipView(APIView):
+    """「跳过一题」：指定一道题按答对计分，clear 表示取消。"""
+
+    permission_classes = [IsStudent]
+
+    def post(self, request, pk):
+        try:
+            with transaction.atomic():
+                QuizSession.objects.select_for_update().filter(pk=pk).first()
+                attempt = get_current_attempt(request.user, pk)
+                attempt = designate_skip(
+                    attempt,
+                    position=request.data.get('position'),
+                    clear=bool(request.data.get('clear')),
+                )
+        except HexError as exc:
+            return hex_error_response(exc)
+        except QuizServiceError as exc:
+            return quiz_error_response(exc)
+        return Response({
+            'hex': hex_state(attempt),
+            'skip_positions': (attempt.hex_effects or {}).get('skip_positions') or [],
+        })
+
+
+class HexActionView(APIView):
+    permission_classes = [IsStudent]
+
+    def post(self, request, pk):
+        serializer = QuizHexActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            attempt = use_interactive_hex(
+                request.user, pk, data['attempt_id'], data['revision'], data['item_ids'],
+            )
+        except HexError as exc:
+            return hex_error_response(exc)
+        except QuizServiceError as exc:
+            return quiz_error_response(exc)
+        payload = {'hex': hex_state(attempt), 'revision': attempt.answer_revision}
+        if attempt.hex_card in SWAP_CARDS:
+            payload.update(
+                questions=student_snapshot_questions(attempt.snapshot_json),
+                saved_answers=attempt.answers,
+            )
+        return Response(payload)
 
 
 class LegacyQuizSubmitView(APIView):
@@ -285,6 +391,8 @@ class QuizResultView(APIView):
             return Response(
                 {'error': '本次小测尚未提交', 'code': 'attempt_in_progress'}, status=409,
             )
-        if attempt.snapshot_version == 1:
-            return Response(result_payload(attempt))
-        return Response(_legacy_result_payload(attempt))
+        from points.services import info_quiz_points_for_attempt
+
+        payload = result_payload(attempt) if attempt.snapshot_version == 1 else _legacy_result_payload(attempt)
+        payload['quiz_points'] = str(info_quiz_points_for_attempt(attempt))
+        return Response(payload)

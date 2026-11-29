@@ -70,6 +70,74 @@ export async function getInfoQuizResult(sessionId) {
   return res.json()
 }
 
+// ─── 学生端：海克斯抽卡 ──────────────────────────────────────────────────────
+
+/**
+ * 抽一张海克斯（服务端抽、幂等；已抽过会原样返回）
+ * POST /api/info/quizzes/:id/hex/draw/
+ * @param {{ refresh?: boolean }} [payload] refresh 预留给积分刷新，当前未开放
+ */
+export async function drawInfoQuizHex(sessionId, payload = {}) {
+  const res = await fetch(`${API_BASE}/info/quizzes/${sessionId}/hex/draw/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeadersObj() },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonResponse(res)
+}
+
+/**
+ * 「跳过一题」：指定 1 道题不计入总分；传 clear 取消指定
+ * POST /api/info/quizzes/:id/hex/skip/
+ */
+export async function skipInfoQuizHexQuestion(sessionId, position) {
+  const res = await fetch(`${API_BASE}/info/quizzes/${sessionId}/hex/skip/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeadersObj() },
+    body: JSON.stringify({ position }),
+  })
+  return parseJsonResponse(res)
+}
+
+export async function clearInfoQuizHexSkip(sessionId) {
+  const res = await fetch(`${API_BASE}/info/quizzes/${sessionId}/hex/skip/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeadersObj() },
+    body: JSON.stringify({ clear: true }),
+  })
+  return parseJsonResponse(res)
+}
+
+/**
+ * 当前作答的海克斯状态（刷新页面后恢复卡面）
+ * GET /api/info/quizzes/:id/hex/state/
+ */
+export async function getInfoQuizHexState(sessionId) {
+  const res = await fetch(`${API_BASE}/info/quizzes/${sessionId}/hex/state/`, authHeaders())
+  return parseJsonResponse(res)
+}
+
+export async function useInfoQuizHex(sessionId, payload) {
+  const res = await fetch(`${API_BASE}/info/quizzes/${sessionId}/hex/use/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeadersObj() },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonResponse(res)
+}
+
+// ─── 教师端：海克斯卡池 ──────────────────────────────────────────────────────
+
+/**
+ * 卡池定义（含未实现的卡，供老师提前禁用）
+ * GET /api/admin/info/hex/cards/
+ */
+export async function getHexCatalog() {
+  const res = await fetch(`${API_BASE}/admin/info/hex/cards/`, adminHeaders())
+  handleAuthError(res)
+  return res.json()
+}
+
 // ─── 教师端：单元 ────────────────────────────────────────────────────────────
 
 /**
@@ -279,8 +347,12 @@ export async function getStatsSessions() {
  * 某小测详细统计（含题目错误率）
  * GET /api/admin/info/stats/sessions/:id/
  */
-export async function getStatsSessionDetail(sessionId) {
-  const res = await fetch(`${API_BASE}/admin/info/stats/sessions/${sessionId}/`, adminHeaders())
+export async function getStatsSessionDetail(sessionId, params = {}) {
+  const query = new URLSearchParams()
+  if (params.grade) query.set('grade', params.grade)
+  if (params.class_num) query.set('class_num', params.class_num)
+  const suffix = query.toString() ? `?${query}` : ''
+  const res = await fetch(`${API_BASE}/admin/info/stats/sessions/${sessionId}/${suffix}`, adminHeaders())
   handleAuthError(res)
   return res.json()
 }
@@ -293,6 +365,141 @@ export async function getStatsGrade(grade) {
   const res = await fetch(`${API_BASE}/admin/info/stats/grade/${encodeURIComponent(grade)}/`, adminHeaders())
   handleAuthError(res)
   return res.json()
+}
+
+/**
+ * 教师查看某次作答的逐题解析（与学生成绩页同一套结构）
+ * GET /api/admin/info/submissions/:id/review/
+ */
+export async function getAdminSubmissionReview(attemptId) {
+  const res = await fetch(`${API_BASE}/admin/info/submissions/${attemptId}/review/`, adminHeaders())
+  return parseJsonResponse(res)
+}
+
+// ─── 题干配图上传（AI 课题库编辑共用同一接口） ───────────────────────────────
+
+/**
+ * 上传一张题干配图，返回 { url, markdown, alt, size }
+ * POST /api/admin/info/images/  multipart: file
+ */
+export async function uploadQuestionImage(file, { alt = '' } = {}) {
+  const body = new FormData()
+  body.append('file', file)
+  if (alt) body.append('alt', alt)
+  const res = await fetch(`${API_BASE}/admin/info/images/`, {
+    method: 'POST',
+    headers: adminHeadersObj(),
+    body,
+  })
+  return parseJsonResponse(res)
+}
+
+/**
+ * 上传并直接返回可粘进题干的 Markdown（老师出题时的常用入口）
+ */
+export async function uploadQuestionImageMarkdown(file, { alt = '' } = {}) {
+  if (!file) throw new Error('没有选择图片。')
+  if (file.type && !file.type.startsWith('image/')) throw new Error('只能插入图片文件。')
+  const data = await uploadQuestionImage(file, { alt })
+  return data.markdown || `![题图](${data.url})`
+}
+
+// ─── 操作题库（连线 / 匹配 / 排序） ──────────────────────────────────────────
+
+/**
+ * 操作题库列表
+ * GET /api/admin/info/operation-questions/?grade=&big_unit_name=&unit=&kind=&q=
+ */
+export async function listOperationQuestions({ grade, bigUnit, unit, kind, difficulty, q } = {}) {
+  const params = new URLSearchParams()
+  if (grade) params.set('grade', grade)
+  if (bigUnit) params.set('big_unit_name', bigUnit)
+  if (unit) params.set('unit', unit)
+  if (kind) params.set('kind', kind)
+  if (difficulty) params.set('difficulty', difficulty)
+  if (q) params.set('q', q)
+  const query = params.toString()
+  const res = await fetch(`${API_BASE}/admin/info/operation-questions/${query ? `?${query}` : ''}`, adminHeaders())
+  return parseJsonResponse(res)
+}
+
+export async function createOperationQuestion(payload) {
+  const res = await fetch(`${API_BASE}/admin/info/operation-questions/create/`, {
+    method: 'POST',
+    headers: adminHeaders().headers,
+    body: JSON.stringify(payload),
+  })
+  return parseJsonResponse(res)
+}
+
+export async function updateOperationQuestion(id, payload) {
+  const res = await fetch(`${API_BASE}/admin/info/operation-questions/${id}/`, {
+    method: 'PUT',
+    headers: adminHeaders().headers,
+    body: JSON.stringify(payload),
+  })
+  return parseJsonResponse(res)
+}
+
+export async function deleteOperationQuestion(id) {
+  const res = await fetch(`${API_BASE}/admin/info/operation-questions/${id}/delete/`, {
+    method: 'DELETE',
+    headers: adminHeadersObj(),
+  })
+  return parseJsonResponse(res)
+}
+
+/**
+ * 批量导入操作题。questions 里可以带 type/leftItems/... 原始写法，服务端会归一；
+ * 传 scenario / scenario_intro 时整批题会落进同一个场景包。
+ */
+export async function importOperationQuestions(body) {
+  const res = await fetch(`${API_BASE}/admin/info/operation-questions/import/`, {
+    method: 'POST',
+    headers: adminHeaders().headers,
+    body: JSON.stringify(body),
+  })
+  return parseJsonResponse(res)
+}
+
+// ─── 操作题场景（大题包）────────────────────────────────────────────────────
+
+export async function listOperationScenarios({ grade, unit, q } = {}) {
+  const params = new URLSearchParams()
+  if (grade) params.set('grade', grade)
+  if (unit) params.set('unit', unit)
+  if (q) params.set('q', q)
+  const query = params.toString()
+  const res = await fetch(`${API_BASE}/admin/info/operation-scenarios/${query ? `?${query}` : ''}`, adminHeaders())
+  return parseJsonResponse(res)
+}
+
+export async function createOperationScenario(payload) {
+  const res = await fetch(`${API_BASE}/admin/info/operation-scenarios/create/`, {
+    method: 'POST',
+    headers: adminHeaders().headers,
+    body: JSON.stringify(payload),
+  })
+  return parseJsonResponse(res)
+}
+
+export async function updateOperationScenario(id, payload) {
+  const res = await fetch(`${API_BASE}/admin/info/operation-scenarios/${id}/`, {
+    method: 'PUT',
+    headers: adminHeaders().headers,
+    body: JSON.stringify(payload),
+  })
+  return parseJsonResponse(res)
+}
+
+/** withQuestions=true 时连场景内的小题一起删。 */
+export async function deleteOperationScenario(id, withQuestions = false) {
+  const suffix = withQuestions ? '?with_questions=1' : ''
+  const res = await fetch(`${API_BASE}/admin/info/operation-scenarios/${id}/delete/${suffix}`, {
+    method: 'DELETE',
+    headers: adminHeadersObj(),
+  })
+  return parseJsonResponse(res)
 }
 
 // ─── 内部工具 ────────────────────────────────────────────────────────────────

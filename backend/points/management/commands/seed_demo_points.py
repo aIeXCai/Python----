@@ -48,11 +48,11 @@ CLASSES = [
     ]),
 ]
 
-# 三场演示小测：(标题前缀, 题量, 难度比例, 时间限制)
+# 三场演示小测：(标题前缀, 题量, 难度比例, 时间限制, 是否开海克斯)
 DEMO_QUIZZES = [
-    ('互联网基础 · 10 题', 10, {'easy': 7, 'medium': 3}, 20),
-    ('互联网应用 · 8 题', 8, {'easy': 5, 'medium': 3}, 15),
-    ('快速自测 · 5 题', 5, {'easy': 4, 'medium': 1}, 8),
+    ('互联网基础 · 10 题（含海克斯）', 10, {'easy': 7, 'medium': 3}, 20, True),
+    ('互联网应用 · 8 题（含海克斯）', 8, {'easy': 5, 'medium': 3}, 15, True),
+    ('快速自测 · 5 题（无海克斯）', 5, {'easy': 4, 'medium': 1}, 8, False),
 ]
 
 
@@ -195,7 +195,7 @@ class Command(BaseCommand):
 
         now = timezone.now()
         quizzes = []
-        for title, count, ratio, minutes in DEMO_QUIZZES:
+        for title, count, ratio, minutes, hex_on in DEMO_QUIZZES:
             full_title = f'{QUIZ_PREFIX} {title}'
             session, _ = QuizSession.objects.update_or_create(
                 title=full_title,
@@ -209,6 +209,7 @@ class Command(BaseCommand):
                     'visible_grades': [self.grade],
                     'visible_classes': [],
                     'archived_at': None,
+                    'hex_enabled': hex_on,
                 },
             )
             session.units.set([unit])

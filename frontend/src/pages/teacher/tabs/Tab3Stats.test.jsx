@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi } from 'vitest'
 import { useState } from 'react'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { sortStudentsByNumber } from '../../../utils/studentSort.js'
 
@@ -14,9 +14,64 @@ vi.mock('lucide-react', () => ({
   CheckCircle: () => <span data-testid="icon-check">Check</span>,
   RefreshCw: () => <span data-testid="icon-refresh">RefreshCw</span>,
   X: () => <span data-testid="icon-x">X</span>,
+  FileText: () => <span data-testid="icon-file">FileText</span>,
+  Loader: () => <span data-testid="icon-loader">Loader</span>,
+}))
+
+const { mockSessionDetail, mockReview } = vi.hoisted(() => ({ mockSessionDetail: {
+  session_id: 1,
+  title: '第一章小测',
+  total_submissions: 2,
+  avg_score: 90,
+  avg_points: 18,
+  max_points: 20,
+  avg_ratio: 0.9,
+  pass_line: 0.6,
+  pass_rate: 100,
+  legacy_count: 0,
+  graded_count: 2,
+  ungraded_count: 0,
+  question_stats: [
+    {
+      question_id: 11, position: 1, text: '采集温湿度用哪种设备？', kind: 'single_choice',
+      points: 3.6, attempted: 2, correct: 2, correct_rate: 100, earned: 7.2, avg_earned: 3.6, avg_ratio: 1,
+    },
+    {
+      question_id: 12, position: 2, text: '把子系统与功能连线。', kind: 'match',
+      points: 7.3, attempted: 2, correct: 0, correct_rate: 0, earned: 7.3, avg_earned: 3.65, avg_ratio: 0.5,
+    },
+  ],
+},
+mockReview: {
+  attempt_id: 9,
+  session_id: 1,
+  session_title: '第一章小测',
+  student: { id: 1, display_name: '张三', grade: '七年级', class_num: '1', student_number: '01' },
+  points: 3.6,
+  max_points: 20,
+  score: 18,
+  submitted_at: '2026-11-29T08:00:00Z',
+  question_reviews: [
+    {
+      item_id: 'a', position: 1, kind: 'match', text: '把子系统与功能连线。',
+      points: 7.3, earned: 3.65, ratio: 0.5, is_correct: false,
+      explanation: '门禁管身份、照明管亮度。',
+      rows: [
+        { label: '门禁', your: '智能调光', correct: '身份识别', ok: false, picked: true },
+        { label: '照明', your: '身份识别', correct: '智能调光', ok: false, picked: true },
+      ],
+    },
+  ],
+},
+}))
+
+vi.mock('../../../api/info.js', () => ({
+  getStatsSessionDetail: vi.fn(() => Promise.resolve(mockSessionDetail)),
+  getAdminSubmissionReview: vi.fn(() => Promise.resolve(mockReview)),
 }))
 
 import Tab3Stats from './Tab3Stats.jsx'
+import { getStatsSessionDetail } from '../../../api/info.js'
 
 const mockStatsData = {
   students: [
@@ -300,5 +355,79 @@ describe('Tab3Stats', () => {
     await user.selectOptions(screen.getByTestId('grade-select'), '八年级')
     // 年级切换后，selectedQuiz 应该被清空（组件内部行为）
     expect(defaultProps.setStatsFilter).toHaveBeenCalled()
+  })
+
+  it('逐题正确率按场景分组：场景名只在组首出现一次', async () => {
+    getStatsSessionDetail.mockResolvedValueOnce({
+      ...mockSessionDetail,
+      question_stats: [
+        { ...mockSessionDetail.question_stats[0], scenario: { id: 5, name: '智慧校园', index: 1, question_count: 2 } },
+        { ...mockSessionDetail.question_stats[1], scenario: { id: 5, name: '智慧校园', index: 2, question_count: 2 } },
+      ],
+    })
+    render(<Tab3Stats {...defaultProps} selectedQuiz="1" />)
+
+    expect(await screen.findByText('智慧校园')).toBeInTheDocument()
+    expect(screen.getAllByText('智慧校园')).toHaveLength(1)
+    expect(screen.getByText('共 2 小题')).toBeInTheDocument()
+    expect(await screen.findByTestId('qstat-2')).toHaveTextContent('第 2/2 小题')
+  })
+
+  it('选定小测后显示逐题正确率，操作题按小项算得分率', async () => {
+    render(<Tab3Stats {...defaultProps} selectedQuiz="1" />)
+
+    expect(await screen.findByText('逐题正确率')).toBeInTheDocument()
+    const match = await screen.findByTestId('qstat-2')
+    expect(match).toHaveTextContent('连线题')
+    expect(match).toHaveTextContent('全对 0%')
+    expect(match).toHaveTextContent('平均得分 3.65 / 7.3 分')
+    expect(screen.getByText(/2 人提交/)).toBeInTheDocument()
+    // 卷面分口径：均分、及格率要一起露出来，避免只看百分制误判
+    const summary = screen.getByTestId('session-volume-summary')
+    expect(summary).toHaveTextContent('卷面均分 18 / 20')
+    expect(summary).toHaveTextContent('及格率 100%')
+    expect(summary).toHaveTextContent('卷面得分率 ≥ 60%')
+    // 两个口径的说明要写清楚，操作题部分对不算全对
+    expect(screen.getByText(/按小项（连线一对/)).toBeInTheDocument()
+  })
+
+  it('有旧格式作答时提示卷面分为折算值', async () => {
+    vi.mocked(getStatsSessionDetail).mockResolvedValueOnce({
+      ...mockSessionDetail,
+      legacy_count: 1,
+      graded_count: 1,
+      ungraded_count: 1,
+      total_submissions: 2,
+    })
+    render(<Tab3Stats {...defaultProps} selectedQuiz="1" />)
+
+    const note = await screen.findByTestId('legacy-note')
+    expect(note).toHaveTextContent('1 条为旧格式')
+    expect(note).toHaveTextContent('按百分制折算')
+  })
+
+  it('点「看答卷」打开逐题解析弹窗，展示小项对照与解析', async () => {
+    const user = userEvent.setup()
+    const data = {
+      ...mockStatsData,
+      students: [{
+        ...mockStatsData.students[0],
+        attempt_ids: [9, null], points: [3.6, null], max_points: [20, null],
+      }],
+    }
+    render(<Tab3Stats {...defaultProps} statsData={data} selectedQuiz="1" />)
+
+    // 成绩单元格同时给百分制与卷面分
+    expect(await screen.findByText('卷面 3.6 / 20')).toBeInTheDocument()
+
+    await user.click(await screen.findByRole('button', { name: /看答卷/ }))
+    const dialog = await screen.findByRole('dialog', { name: '答卷详情' })
+    expect(within(dialog).getByText(/张三 的答卷/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/卷面 3.6/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/门禁管身份/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/你的：智能调光/)).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: '关闭答卷' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 })

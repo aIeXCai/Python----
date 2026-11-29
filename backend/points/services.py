@@ -336,6 +336,15 @@ def _award_session_best(user_id, best, *, source_type, source_id, group, activit
         )
 
 
+INFO_QUIZ_POINTS_SOURCE = 'info_quiz_attempt'
+
+
+def info_quiz_points_for_attempt(attempt):
+    """读取本次实际到账的小测积分（重做可能只发差额）。"""
+    entry = _existing(attempt.user_id, INFO_QUIZ_POINTS_SOURCE, attempt.pk, PointsReason.QUIZ_BEST)
+    return entry.delta if entry else ZERO
+
+
 def settle_info_quiz(attempt, *, settled_at=None):
     """信息科技小测：同场只认最高分，破纪录才补差。"""
     from info_tech.models import QuizSubmission
@@ -353,7 +362,7 @@ def settle_info_quiz(attempt, *, settled_at=None):
     ).aggregate(value=Max('score'))['value']
     return _award_session_best(
         attempt.user_id, best,
-        source_type='info_quiz_attempt',
+        source_type=INFO_QUIZ_POINTS_SOURCE,
         source_id=str(attempt.pk),
         group=f'info_session:{attempt.session_id}',
         activity=f'信息科技小测 · {attempt.session.title}',

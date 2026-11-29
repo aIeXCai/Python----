@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from school_platform.question_images import externalize_inline_images
 from users.scopes import (
     TeacherScopeError, is_platform_admin, require_teacher_grade, scope_by_grade,
 )
@@ -412,6 +413,15 @@ def _normalize_import_question(raw, index):
         for letter in ('A', 'B', 'C', 'D'):
             values[f'option_{letter.lower()}'] = mapped.get(letter, '')
     values.pop('options', None)
+    # 题干/解析/选项里如果内嵌了 data:image/...;base64，导入时转存成 media 地址
+    for field in ('text', 'explanation', 'option_a', 'option_b', 'option_c', 'option_d'):
+        if isinstance(values.get(field), str):
+            try:
+                values[field] = externalize_inline_images(values[field])
+            except ValueError as exc:
+                raise QuestionBankError(
+                    f'第 {index} 题：{exc}', code='invalid_import_question',
+                ) from exc
     allowed = set(QUESTION_FIELDS) - {'unit'}
     return {key: value for key, value in values.items() if key in allowed}
 

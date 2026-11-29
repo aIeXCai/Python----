@@ -60,3 +60,12 @@ deploy/public/data/
 deploy/public/seed/
 deploy/public/VERSION
 .wbapp_*.genie
+
+# 本地调试产物（截图 / playwright 录制 / 临时 pid）
+.playwright-cli/
+.tmp_probe/
+.server_pids*
+stu-full.png
+student-result.png
+stu.yaml
+users.db

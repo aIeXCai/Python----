@@ -6,8 +6,42 @@
   overflow-wrap: anywhere;
 }
 
+/* 内联模式：题干前面还要放「Q1.」之类的标记时，让整个组件跟着文字流走 */
+.question-rich-text-inline {
+  display: inline;
+}
+
 .question-text-block {
   white-space: pre-wrap;
+}
+
+.question-image {
+  display: block;
+  margin: 10px 0;
+}
+
+.question-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+  border: 1px solid #e3e7f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.question-image-caption {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #667085;
+  text-align: center;
+}
+
+.question-image-invalid {
+  color: #a32d2d;
+  font-size: 12px;
 }
 
 .question-inline-code {

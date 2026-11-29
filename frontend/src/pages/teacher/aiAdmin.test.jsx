@@ -33,6 +33,7 @@ vi.mock("lucide-react", () => {
     EyeOff: icon("eye-off"),
     FileUp: icon("file"),
     HelpCircle: icon("help"),
+    ImagePlus: icon("image-plus"),
     Layers3: icon("layers"),
     LockKeyhole: icon("lock"),
     Plus: icon("plus"),

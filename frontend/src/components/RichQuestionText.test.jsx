@@ -18,4 +18,33 @@ describe('RichQuestionText', () => {
     expect(container.querySelector('b')).toBeNull()
     expect(container.querySelector('.question-text-block').textContent).toContain('\n换行')
   })
+
+  it('把 Markdown 图片渲染成图片并保留说明文字', () => {
+    const { container } = render(<RichQuestionText value={'看下图：\n![网络拓扑](/media/quiz-images/202611/a.png)\n选出正确的设备。'} />)
+    const img = container.querySelector('.question-image img')
+    expect(img).not.toBeNull()
+    expect(img.getAttribute('src')).toBe('/media/quiz-images/202611/a.png')
+    expect(img.getAttribute('alt')).toBe('网络拓扑')
+    expect(img.getAttribute('loading')).toBe('lazy')
+    expect(container.querySelector('.question-image-caption')).toHaveTextContent('网络拓扑')
+    expect(container.textContent).toContain('看下图：')
+    expect(container.textContent).toContain('选出正确的设备。')
+  })
+
+  it('拒绝非 http(s) 或站内路径的图片地址', () => {
+    const { container } = render(<RichQuestionText value={'![坏图](javascript:alert(1))'} />)
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.textContent).toContain('[图片地址无效]')
+  })
+
+  it('代码块里的图片语法按原样展示，不被解析成图片', () => {
+    const { container } = render(<RichQuestionText value={'```python\nprint("![x](/media/a.png)")\n```'} />)
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('.question-code-block code')).toHaveTextContent('print("![x](/media/a.png)")')
+  })
+
+  it('inline 模式让题干跟随「Q1.」等前缀排在同一行', () => {
+    const { container } = render(<RichQuestionText value={'题干'} inline />)
+    expect(container.firstChild.className).toContain('question-rich-text-inline')
+  })
 })

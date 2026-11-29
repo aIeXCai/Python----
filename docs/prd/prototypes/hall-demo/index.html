@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>白省校史榜 · 入场演示</title>
+<style>
+  :root{
+    --gold:#D9AE63;
+    --gold-dim:#8C6A34;
+    --ink:#1F2421;
+    --paper:#F7EFDF;
+    --seal:#B3242C;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;background:#070B09;color:#E8E2D4;
+    font-family:"Songti SC","STSong","Noto Serif SC",serif;overflow:hidden;}
+
+  /* 舞台铺满并裁边（cover），保持 3:2 素材坐标精确；字号按容器宽度（cqw）缩放 */
+  #stage{
+    position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:max(100vw, calc(100vh * 1.5));
+    height:max(100vh, calc(100vw / 1.5));
+    container-type:size;
+    overflow:hidden;background:#000;
+  }
+
+  .scene{position:absolute;inset:0;}
+
+  /* ── 山门 ───────────────────────────── */
+  #gate{transition:opacity .5s ease;}
+  #gate .plate-open{
+    position:absolute;inset:0;width:100%;height:100%;object-fit:fill;
+    /* 开门底图：门洞已空，作为廊内补景 */
+  }
+  .leaf{
+    position:absolute;top:29%;height:62%;width:30%;overflow:hidden;
+    transform-style:preserve-3d;
+    transition:transform 2s cubic-bezier(.4,.05,.25,1);
+    box-shadow:0 0 40px rgba(0,0,0,.6) inset;
+  }
+  .leaf.left{left:20%;transform-origin:left center;}
+  .leaf.right{left:50%;transform-origin:right center;}
+  .leaf img{
+    position:absolute;width:333.333%;height:161.29%;left:-66.667%;top:-46.774%;
+    max-width:none;user-select:none;
+  }
+  .leaf.right img{left:-166.667%;}
+
+  #gate.opening .leaf.left{transform:rotateY(-86deg);}
+  #gate.opening .leaf.right{transform:rotateY(86deg);}
+  #gate.opening .leaf{opacity:.92;}
+
+  .plate-closed{
+    display:none;position:absolute;inset:0;width:100%;height:100%;
+    transition:opacity .9s ease;
+  }
+  .plaque{
+    position:absolute;left:50%;top:21.5%;transform:translate(-50%,0);
+    font-size:clamp(14px, 2.5cqw, 34px);letter-spacing:.42em;text-indent:.42em;
+    color:var(--gold);text-shadow:0 0 18px rgba(217,174,99,.55);
+    opacity:0;transition:opacity .8s ease;white-space:nowrap;
+  }
+  #gate.lit .plaque{opacity:1;}
+  .gate-hint{
+    position:absolute;left:50%;bottom:11%;transform:translateX(-50%);
+    font-size:13px;letter-spacing:.3em;color:rgba(232,226,212,.55);
+    opacity:0;transition:opacity .6s ease;
+  }
+  #gate.lit .gate-hint{opacity:1;}
+  #gate.opening .gate-hint{opacity:0;}
+
+  /* ── 殿堂 ───────────────────────────── */
+  #hall{opacity:0;pointer-events:none;transition:opacity .6s ease;}
+  #hall.show{opacity:1;pointer-events:auto;}
+  #hall .plate-hall{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;}
+
+  .scroll-paper{
+    position:absolute;left:28%;right:28%;top:14%;bottom:14%;
+    overflow:hidden;
+    clip-path:inset(0 0 100% 0);
+    transition:clip-path 1.1s cubic-bezier(.3,0,.2,1);
+    background:rgba(255,252,244,.34);
+  }
+  #hall.unrolled .scroll-paper{clip-path:inset(0 0 0 0);}
+
+  .scroll-inner{position:absolute;inset:0;display:flex;flex-direction:row-reverse;
+    align-items:stretch;padding:6% 5%;}
+  .scroll-title{
+    writing-mode:vertical-rl;text-orientation:upright;
+    font-size:clamp(13px,1.5cqw,21px);letter-spacing:.24em;
+    color:#3A2A16;text-align:center;line-height:1.4;flex:0 0 auto;margin-left:3%;
+    align-self:flex-start;height:auto;padding-top:1%;
+  }
+  .scroll-title small{font-size:.6em;opacity:.55;letter-spacing:.14em;}
+
+  .track-wrap{
+    position:relative;flex:1 1 auto;overflow:hidden;min-width:0;
+    -webkit-mask-image:linear-gradient(to right, transparent 0, #000 5%, #000 95%, transparent 100%);
+    mask-image:linear-gradient(to right, transparent 0, #000 5%, #000 95%, transparent 100%);
+  }
+  .track{
+    position:absolute;top:0;right:0;height:100%;
+    display:flex;flex-direction:row-reverse;align-items:flex-start;
+    gap:clamp(10px,1.5cqw,24px);padding-right:4%;
+    animation:pan 42s linear infinite;
+    will-change:transform;
+  }
+  .track.paused{animation-play-state:paused;}
+  @keyframes pan{
+    from{transform:translateX(0);}
+    to{transform:translateX(50%);}
+  }
+  .col{
+    height:100%;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:.55em;
+    color:#33240F;flex:0 0 auto;
+  }
+  .col .rank{
+    font-size:clamp(9px,.8cqw,11px);color:#fff;background:var(--seal);
+    width:1.5em;height:1.5em;line-height:1.5em;text-align:center;
+    border-radius:2px;letter-spacing:0;flex:0 0 auto;
+  }
+  .col .name{
+    writing-mode:vertical-rl;text-orientation:upright;
+    font-size:clamp(17px,2.05cqw,29px);letter-spacing:.2em;
+    font-family:"Kaiti SC","STKaiti",serif;line-height:1;flex:0 0 auto;
+  }
+  .col .score{
+    font-size:clamp(10px,.92cqw,13px);color:#8A5A18;letter-spacing:.02em;flex:0 0 auto;
+    font-variant-numeric:tabular-nums;
+  }
+  .col .meta{
+    font-size:clamp(8px,.72cqw,10px);color:#6B573B;letter-spacing:.04em;flex:0 0 auto;
+    white-space:nowrap;
+  }
+  .col.empty .name{color:#B7A98F;}
+
+  .scroll-seal{
+    position:absolute;right:5%;bottom:4%;
+    width:clamp(28px,3.2cqw,46px);height:clamp(28px,3.2cqw,46px);
+    background:var(--seal);color:#FBEDE8;border-radius:3px;
+    display:flex;align-items:center;justify-content:center;
+    font-size:clamp(9px,.82cqw,12px);line-height:1.1;text-align:center;
+    letter-spacing:.05em;transform:rotate(-4deg);
+    opacity:.92;
+  }
+
+  /* ── 首次题名 ───────────────────────── */
+  #coronation{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(6,10,8,.66);
+    opacity:0;pointer-events:none;transition:opacity .45s ease;
+  }
+  #coronation.show{opacity:1;pointer-events:auto;}
+  .cor-wrap{display:flex;flex-direction:column;align-items:center;gap:22px;}
+  .cor-name{
+    writing-mode:vertical-rl;text-orientation:upright;
+    font-family:"Kaiti SC","STKaiti",serif;
+    font-size:clamp(34px,6cqw,84px);letter-spacing:.16em;line-height:1;
+    color:#FFF3D2;text-shadow:0 0 26px rgba(217,174,99,.75),0 0 4px rgba(0,0,0,.6);
+    display:flex;
+  }
+  .cor-name span{opacity:0;transform:translateY(-8px);transition:opacity .3s ease,transform .3s ease;}
+  .cor-name span.on{opacity:1;transform:none;}
+  .cor-sub{
+    position:absolute;bottom:15%;left:50%;transform:translateX(-50%);
+    font-size:clamp(10px,1cqw,13px);letter-spacing:.32em;color:rgba(255,240,208,.72);
+    opacity:0;transition:opacity .6s ease;
+  }
+  .cor-sub.on{opacity:1;}
+  .cor-seal{
+    width:clamp(58px,6.4cqw,88px);height:clamp(58px,6.4cqw,88px);
+    background:var(--seal);border-radius:4px;color:#FBEDE8;
+    display:flex;align-items:center;justify-content:center;
+    font-size:clamp(13px,1.35cqw,20px);letter-spacing:.08em;line-height:1.15;text-align:center;
+    opacity:0;transform:scale(1.6) rotate(-8deg);
+    transition:opacity .3s ease,transform .34s cubic-bezier(.2,1.6,.4,1);
+  }
+  .cor-seal.on{opacity:.96;transform:scale(1) rotate(-8deg);}
+
+  /* ── 控件 ───────────────────────────── */
+  .controls{
+    position:fixed;left:0;right:0;bottom:12px;display:flex;gap:8px;
+    justify-content:center;align-items:center;flex-wrap:wrap;z-index:40;
+  }
+  .controls button{
+    font-family:inherit;font-size:12px;letter-spacing:.06em;
+    color:#D9D2C2;background:rgba(20,26,22,.72);
+    border:1px solid rgba(217,174,99,.34);border-radius:999px;
+    padding:7px 15px;cursor:pointer;transition:.18s;
+  }
+  .controls button:hover{background:rgba(217,174,99,.16);border-color:rgba(217,174,99,.7);}
+  .skip{
+    position:fixed;top:14px;right:16px;z-index:40;
+    font-family:inherit;font-size:12px;letter-spacing:.14em;
+    color:rgba(232,226,212,.7);background:transparent;
+    border:1px solid rgba(232,226,212,.24);border-radius:999px;
+    padding:6px 14px;cursor:pointer;
+  }
+  .skip:hover{color:#fff;border-color:rgba(232,226,212,.6);}
+
+  @media (prefers-reduced-motion: reduce){
+    .leaf,#gate,#hall,.scroll-paper{transition:none !important;}
+    .track{animation:none !important;}
+  }
+  @media (max-aspect-ratio: 1/1){
+    /* 竖屏：舞台改为视口，背景 cover 裁边；纸面不再按底图比例定位，改为占满可视区 */
+    #stage{width:100vw;height:100vh;}
+    .plate-open,.plate-hall{object-fit:cover;object-position:center 42%;}
+    .leaf{display:none;}
+    .plate-closed{display:block;}
+    #gate.opening .plate-closed{opacity:0;}
+    .scroll-paper{left:8%;right:8%;top:10%;bottom:17%;background:#F7EFDF;
+      box-shadow:0 18px 60px rgba(0,0,0,.55);border-radius:2px;}
+    #hall::before{content:'';position:absolute;inset:0;background:rgba(4,8,6,.5);}
+    .scroll-title{font-size:15px;}
+    .col .name{font-size:clamp(20px,5.6cqw,26px);}
+    .col .score{font-size:11px;}
+    .col .meta{font-size:9px;}
+  }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <div class="scene" id="gate">
+    <img class="plate-open" src="../../assets/hall/hall-gate-open.png" alt="门后长廊">
+    <div class="leaf left"><img src="../../assets/hall/hall-gate-closed.png" alt="左门扇"></div>
+    <div class="leaf right"><img src="../../assets/hall/hall-gate-closed.png" alt="右门扇"></div>
+    <img class="plate-closed" src="../../assets/hall/hall-gate-closed.png" alt="闭门">
+    <div class="plaque">白省校史榜</div>
+    <div class="gate-hint">推门入榜</div>
+  </div>
+
+  <div class="scene" id="hall">
+    <img class="plate-hall" src="../../assets/hall/hall-scroll-keeper.png" alt="守卷人与长卷">
+    <div class="scroll-paper">
+      <div class="scroll-inner">
+        <div class="scroll-title">白省校史榜<small>第十阶 · 留名卷</small></div>
+        <div class="track-wrap"><div class="track" id="track"></div></div>
+      </div>
+      <div class="scroll-seal">白省<br>藏卷</div>
+    </div>
+  </div>
+
+  <div id="coronation">
+    <div class="cor-wrap">
+      <div class="cor-name" id="corName"></div>
+      <div class="cor-seal" id="corSeal">白省<br>留名</div>
+    </div>
+    <div class="cor-sub" id="corSub">白省校史馆 · 第四位留名者</div>
+  </div>
+</div>
+
+<button class="skip" id="skip">略过</button>
+
+<div class="controls">
+  <button id="replay">重播入场</button>
+  <button id="coronate">演示首次题名</button>
+  <button id="toggle">暂停滚动</button>
+</div>
+
+<script>
+  const DATA = [
+    { rank:'壹', name:'王雨桐', grade:'七年级', cls:'8班', score:'3604.0', date:'06-20' },
+    { rank:'贰', name:'陈嘉禾', grade:'八年级', cls:'21班', score:'3512.4', date:'06-18' },
+    { rank:'叁', name:'郭子萱', grade:'九年级', cls:'3班', score:'3508.6', date:'06-21' },
+    { rank:'肆', name:'黄俊杰', grade:'七年级', cls:'8班', score:'3501.2', date:'06-22' },
+    { rank:'伍', name:'李慕白', grade:'八年级', cls:'5班', score:'3499.0', date:'06-23' },
+  ];
+
+  const gate = document.getElementById('gate');
+  const hall = document.getElementById('hall');
+  const track = document.getElementById('track');
+  const skipBtn = document.getElementById('skip');
+  const timers = [];
+
+  function clearTimers(){ while(timers.length) clearTimeout(timers.pop()); }
+  function later(fn, ms){ timers.push(setTimeout(fn, ms)); }
+
+  function buildTrack(){
+    const shortGrade = (g) => (g || '').replace('年级','');
+    const colHtml = (d) => `
+      <div class="col">
+        <div class="rank">${d.rank}</div>
+        <div class="name">${d.name}</div>
+        <div class="score">${d.score}</div>
+        <div class="meta">${shortGrade(d.grade)}${d.cls} · ${d.date}</div>
+      </div>`;
+    const empty = `<div class="col empty"><div class="name">虚位以待</div><div class="meta">下一个名字</div></div>`;
+    const one = DATA.map(colHtml).join('') + empty;
+    track.innerHTML = one + one;
+  }
+
+  function reset(){
+    clearTimers();
+    gate.classList.remove('opening','lit');
+    hall.classList.remove('show','unrolled');
+    document.getElementById('coronation').classList.remove('show');
+    void gate.offsetWidth;
+  }
+
+  function play(){
+    reset();
+    later(()=> gate.classList.add('lit'), 120);
+    later(()=> gate.classList.add('opening'), 500);
+    later(()=> hall.classList.add('show'), 2600);
+    later(()=> gate.style.opacity = 0, 2600);
+    later(()=> hall.classList.add('unrolled'), 3050);
+  }
+
+  function jumpToHall(){
+    clearTimers();
+    gate.style.opacity = 0;
+    hall.classList.add('show','unrolled');
+  }
+
+  function coronate(){
+    jumpToHall();
+    const box = document.getElementById('corName');
+    const seal = document.getElementById('corSeal');
+    const sub = document.getElementById('corSub');
+    const layer = document.getElementById('coronation');
+    box.innerHTML = ''; seal.classList.remove('on'); sub.classList.remove('on');
+    layer.classList.add('show');
+    const chars = ['陈','嘉','禾'];
+    chars.forEach((ch,i)=>{
+      const s = document.createElement('span');
+      s.textContent = ch;
+      box.appendChild(s);
+      setTimeout(()=> s.classList.add('on'), 420 + i*320);
+    });
+    setTimeout(()=> seal.classList.add('on'), 420 + chars.length*320 + 120);
+    setTimeout(()=> sub.classList.add('on'), 420 + chars.length*320 + 420);
+    setTimeout(()=> layer.classList.remove('show'), 420 + chars.length*320 + 2600);
+  }
+
+  skipBtn.addEventListener('click', jumpToHall);
+  document.getElementById('replay').addEventListener('click', ()=>{ gate.style.opacity = 1; play(); });
+  document.getElementById('coronate').addEventListener('click', coronate);
+  document.getElementById('toggle').addEventListener('click', (e)=>{
+    track.classList.toggle('paused');
+    e.target.textContent = track.classList.contains('paused') ? '继续滚动' : '暂停滚动';
+  });
+  window.addEventListener('keydown', (e)=>{
+    if(e.key === 'Escape'){ document.getElementById('coronation').classList.remove('show'); }
+  });
+
+  buildTrack();
+
+  const q = new URLSearchParams(location.search);
+  if(q.has('freeze')){
+    const f = q.get('freeze');
+    if(f === '1'){ gate.classList.add('lit'); }
+    if(f === '2'){ gate.classList.add('lit','opening'); }
+    if(f === '3' || f === '4'){ jumpToHall(); }
+  } else {
+    play();
+  }
+</script>
+</body>
+</html>

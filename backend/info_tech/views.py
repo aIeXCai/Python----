@@ -6,10 +6,13 @@ from django.db.models import Q, Count, Avg, Max, Min, F, OuterRef, Subquery
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 
-from .models import Unit, Question, QuizSession, QuizSubmission
+from .models import Unit, Question, OperationQuestion, OperationScenario, QuizSession, QuizSubmission
 from .serializers import (
     UnitSerializer, QuestionSerializer,
     QuestionCreateSerializer, QuestionImportSerializer,
+    OperationQuestionSerializer, OperationQuestionCreateSerializer,
+    OperationQuestionImportSerializer,
+    OperationScenarioSerializer, OperationScenarioCreateSerializer,
     QuizSessionSerializer, QuizSessionCreateSerializer,
     QuizSessionToggleSerializer, QuizSessionStatusSerializer,
     QuizAttemptResetSerializer,
@@ -20,6 +23,8 @@ from users.scopes import (
 )
 from .quiz_services import QuizServiceError, close_session, reset_attempt, settle_expired_attempts
 from .quiz_snapshot import SnapshotBuildError, build_quiz_snapshot
+from .operation_grading import answer_ratio
+from .result_review import build_question_reviews
 
 
 # ─── 教师权限mixin ────────────────────────────────────────────────────────────
@@ -287,6 +292,211 @@ class QuestionImportView(APIView):
             return Response({'error': str(e), 'type': type(e).__name__}, status=500)
 
 
+# ─── OperationQuestion API ────────────────────────────────────────────────────
+class OperationQuestionListView(APIView):
+    """GET /api/admin/info/operation-questions/ 操作题库列表（支持过滤）"""
+    permission_classes = [IsTeacher]
+
+    def get(self, request):
+        qs = scope_by_grade(OperationQuestion.objects.all(), request.user, 'unit__grade')
+
+        grade = request.query_params.get('grade')
+        if grade:
+            try:
+                grade = _requested_grade(request.user, grade)
+            except TeacherScopeError as exc:
+                return _scope_error(exc)
+            qs = qs.filter(unit__grade=grade)
+
+        big_unit_name = request.query_params.get('big_unit_name')
+        if big_unit_name:
+            qs = qs.filter(unit__parent__name=big_unit_name)
+
+        unit = request.query_params.get('unit')
+        if unit:
+            qs = qs.filter(unit__name=unit)
+
+        kind = request.query_params.get('kind')
+        if kind:
+            qs = qs.filter(kind=kind)
+
+        difficulty = request.query_params.get('difficulty')
+        if difficulty:
+            qs = qs.filter(difficulty=difficulty)
+
+        keyword = request.query_params.get('q')
+        if keyword:
+            qs = qs.filter(Q(text__icontains=keyword) | Q(category__icontains=keyword))
+
+        qs = qs.select_related('unit', 'unit__parent').order_by('id')
+        return Response(OperationQuestionSerializer(qs, many=True).data)
+
+
+class OperationQuestionCreateView(APIView):
+    """POST /api/admin/info/operation-questions/create/ 新增操作题"""
+    permission_classes = [IsTeacher]
+
+    def post(self, request):
+        serializer = OperationQuestionCreateSerializer(
+            data=request.data, context={'request': request},
+        )
+        if serializer.is_valid():
+            question = serializer.save()
+            return Response(OperationQuestionSerializer(question).data, status=201)
+        return Response(serializer.errors, status=400)
+
+
+class OperationQuestionUpdateView(APIView):
+    """PUT /api/admin/info/operation-questions/{id}/ 修改操作题"""
+    permission_classes = [IsTeacher]
+
+    def put(self, request, pk):
+        try:
+            question = scope_by_grade(
+                OperationQuestion.objects.all(), request.user, 'unit__grade',
+            ).get(pk=pk)
+        except OperationQuestion.DoesNotExist:
+            return Response({'error': '题目不存在'}, status=404)
+
+        serializer = OperationQuestionCreateSerializer(
+            question, data=request.data, context={'request': request},
+        )
+        if serializer.is_valid():
+            question = serializer.save()
+            return Response(OperationQuestionSerializer(question).data)
+        return Response(serializer.errors, status=400)
+
+
+class OperationQuestionDeleteView(APIView):
+    """DELETE /api/admin/info/operation-questions/{id}/ 删除操作题"""
+    permission_classes = [IsTeacher]
+
+    def delete(self, request, pk):
+        try:
+            question = scope_by_grade(
+                OperationQuestion.objects.all(), request.user, 'unit__grade',
+            ).get(pk=pk)
+        except OperationQuestion.DoesNotExist:
+            return Response({'error': '题目不存在'}, status=404)
+        question.delete()
+        return Response({'detail': '删除成功'})
+
+
+class OperationQuestionImportView(APIView):
+    """POST /api/admin/info/operation-questions/import/ 批量导入操作题 JSON"""
+    permission_classes = [IsTeacher]
+
+    def post(self, request):
+        serializer = OperationQuestionImportSerializer(
+            data=request.data, context={'request': request},
+        )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=400)
+
+        result = serializer.save()
+        unit_obj = serializer.validated_data.get('unit')
+        message = f"成功导入 {result['imported']} 道操作题"
+        if result['skipped']:
+            message += f"，跳过 {result['skipped']} 道选择题"
+        if result['errors']:
+            message += f"，{len(result['errors'])} 题有错误"
+        return Response({
+            'detail': message,
+            'imported': result['imported'],
+            'skipped': result['skipped'],
+            'unit_id': unit_obj.id if unit_obj else None,
+            'unit_created': serializer.validated_data.get('unit_created', False),
+            'errors': result['errors'][:20],
+        }, status=201)
+
+
+# ─── OperationScenario API（场景 / 大题包）────────────────────────────────────
+class OperationScenarioListView(APIView):
+    """GET /api/admin/info/operation-scenarios/ 场景列表（含场景内全部小题）"""
+    permission_classes = [IsTeacher]
+
+    def get(self, request):
+        qs = scope_by_grade(OperationScenario.objects.all(), request.user, 'unit__grade')
+
+        grade = request.query_params.get('grade')
+        if grade:
+            try:
+                grade = _requested_grade(request.user, grade)
+            except TeacherScopeError as exc:
+                return _scope_error(exc)
+            qs = qs.filter(unit__grade=grade)
+
+        unit = request.query_params.get('unit')
+        if unit:
+            qs = qs.filter(unit__name=unit)
+
+        keyword = request.query_params.get('q')
+        if keyword:
+            qs = qs.filter(Q(name__icontains=keyword) | Q(intro__icontains=keyword))
+
+        qs = (qs.select_related('unit')
+                .prefetch_related('questions')
+                .order_by('unit__grade', 'order', 'id'))
+        return Response(OperationScenarioSerializer(qs, many=True).data)
+
+
+class OperationScenarioCreateView(APIView):
+    """POST /api/admin/info/operation-scenarios/create/ 新建场景（可一次带多道小题）"""
+    permission_classes = [IsTeacher]
+
+    def post(self, request):
+        serializer = OperationScenarioCreateSerializer(
+            data=request.data, context={'request': request},
+        )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=400)
+        scenario = serializer.save()
+        return Response(OperationScenarioSerializer(scenario).data, status=201)
+
+
+class OperationScenarioUpdateView(APIView):
+    """PUT /api/admin/info/operation-scenarios/{id}/ 修改场景与场景内小题"""
+    permission_classes = [IsTeacher]
+
+    def put(self, request, pk):
+        try:
+            scenario = scope_by_grade(
+                OperationScenario.objects.all(), request.user, 'unit__grade',
+            ).get(pk=pk)
+        except OperationScenario.DoesNotExist:
+            return Response({'error': '场景不存在'}, status=404)
+
+        serializer = OperationScenarioCreateSerializer(
+            scenario, data=request.data, context={'request': request},
+        )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=400)
+        scenario = serializer.save()
+        return Response(OperationScenarioSerializer(scenario).data)
+
+
+class OperationScenarioDeleteView(APIView):
+    """DELETE /api/admin/info/operation-scenarios/{id}/ 删除场景
+
+    默认保留小题（解绑成散题），带 ?with_questions=1 时连题一起删。
+    """
+    permission_classes = [IsTeacher]
+
+    def delete(self, request, pk):
+        try:
+            scenario = scope_by_grade(
+                OperationScenario.objects.all(), request.user, 'unit__grade',
+            ).get(pk=pk)
+        except OperationScenario.DoesNotExist:
+            return Response({'error': '场景不存在'}, status=404)
+
+        with_questions = request.query_params.get('with_questions') in ('1', 'true', 'True')
+        if with_questions:
+            scenario.questions.all().delete()
+        scenario.delete()
+        return Response({'detail': '删除成功', 'with_questions': with_questions})
+
+
 # ─── QuizSession API ──────────────────────────────────────────────────────────
 
 
@@ -353,7 +563,9 @@ class QuizSessionListView(APIView):
     permission_classes = [IsTeacher]
 
     def get(self, request):
-        sessions = _teacher_sessions(request.user).prefetch_related('units').order_by('-created_at')
+        sessions = _teacher_sessions(request.user).prefetch_related(
+            'units', 'operation_questions',
+        ).order_by('-created_at')
         serializer = QuizSessionSerializer(sessions, many=True)
         return Response(serializer.data)
 
@@ -543,6 +755,53 @@ def _grade_forbidden(user, grade):
     except TeacherScopeError:
         return True
 
+
+# 及格线按卷面得分率 60% 折算，与百分制口径对齐
+PASS_LINE = 0.6
+
+
+def _volume_stats(subs):
+    """卷面分口径统计（M5）。
+
+    `score` 是百分制（历史字段，海克斯加减分都作用在它上面），
+    `points / max_points` 才是学生看到的卷面分。两种口径不能混算：
+
+    - `legacy_count`  = 没有快照的老作答（`snapshot_version=0`），逐题解析不可用；
+      历史回填后它们有卷面分，但 score 可能带海克斯加成，标注出来便于教师判断。
+    - `graded_count`  = 有卷面分的作答（含回填过的老作答），均分/及格率只算这些。
+    - `ungraded_count`= 既没快照也没卷面分的，完全不参与卷面统计。
+    """
+    total = subs.count()
+    legacy = subs.filter(snapshot_version=0).count()
+    graded = subs.filter(points__isnull=False, max_points__gt=0)
+    graded_count = graded.count()
+    if not graded_count:
+        return {
+            'total': total,
+            'legacy_count': legacy,
+            'graded_count': 0,
+            'ungraded_count': total,
+            'avg_points': None,
+            'max_points': None,
+            'avg_ratio': None,
+            'pass_line': PASS_LINE,
+            'pass_rate': None,
+        }
+    agg = graded.aggregate(avg_points=Avg('points'), max_points=Max('max_points'))
+    avg_ratio = graded.aggregate(v=Avg(F('points') / F('max_points')))['v']
+    passed = graded.filter(points__gte=F('max_points') * PASS_LINE).count()
+    return {
+        'total': total,
+        'legacy_count': legacy,
+        'graded_count': graded_count,
+        'ungraded_count': total - graded_count,
+        'avg_points': round(agg['avg_points'], 2) if agg['avg_points'] is not None else None,
+        'max_points': agg['max_points'],
+        'avg_ratio': round(avg_ratio, 3) if avg_ratio is not None else None,
+        'pass_line': PASS_LINE,
+        'pass_rate': round(passed / graded_count * 100, 1),
+    }
+
 class QuizStatsOverviewView(APIView):
     """GET /api/admin/info/stats/overview/ 全局概览，支持 grade/class_num 筛选"""
     permission_classes = [IsTeacher]
@@ -590,6 +849,8 @@ class QuizStatsOverviewView(APIView):
             'p90_score': round(p90, 1),
             'score_distribution': bins,
             'by_grade': list(grade_stats),
+            # 卷面分口径（M5）：均分/及格率只看有卷面分的作答，老格式单独计数
+            **{k: v for k, v in _volume_stats(subs).items() if k != 'total'},
         })
 
 
@@ -612,6 +873,7 @@ class QuizStatsSessionView(APIView):
             if class_num:
                 subs = subs.filter(class_num_snapshot=class_num)
             total = subs.count()
+            volume = _volume_stats(subs)
             result.append({
                 'session_id': s.id,
                 'title': s.title,
@@ -620,6 +882,13 @@ class QuizStatsSessionView(APIView):
                 'avg_score': round(subs.aggregate(avg=Avg('score'))['avg'], 1) if total > 0 else None,
                 'max_score': subs.aggregate(max=Max('score'))['max'],
                 'min_score': subs.aggregate(min=Min('score'))['min'],
+                # 卷面分口径：avg_points 是卷面均分，pass_rate 是卷面得分率≥60% 的占比
+                'avg_points': volume['avg_points'],
+                'max_points': volume['max_points'],
+                'avg_ratio': volume['avg_ratio'],
+                'pass_rate': volume['pass_rate'],
+                'legacy_count': volume['legacy_count'],
+                'graded_count': volume['graded_count'],
             })
 
         return Response(result)
@@ -634,7 +903,17 @@ class QuizStatsSessionDetailView(APIView):
         if not session:
             return Response({'error': '小测不存在'}, status=404)
 
+        grade = request.query_params.get('grade')
+        class_num = request.query_params.get('class_num')
+        if _grade_forbidden(request.user, grade):
+            return Response({'error': '不能查看管理范围外的年级'}, status=403)
+
         subs = _teacher_results(request.user).filter(session=session)
+        # 与成绩矩阵看齐：切了年级/班级，人数与逐题正确率都要跟着缩
+        if grade:
+            subs = subs.filter(grade=grade)
+        if class_num:
+            subs = subs.filter(class_num_snapshot=class_num)
         all_current = scope_by_grade(
             session.quizsubmission_set.filter(current_marker=True), request.user,
         )
@@ -653,42 +932,82 @@ class QuizStatsSessionDetailView(APIView):
                 'session_id': session.id, 'title': session.title,
                 'total_submissions': 0,
                 'avg_score': None, 'max_score': None, 'min_score': None,
+                'avg_points': None, 'max_points': None,
+                'avg_ratio': None, 'pass_rate': None, 'pass_line': PASS_LINE,
+                'legacy_count': 0, 'graded_count': 0, 'ungraded_count': 0,
                 'by_grade': [], 'question_stats': [], 'status_counts': status_counts,
             })
 
         # 按年级
         by_grade = subs.values('grade').annotate(
             count=Count('id'),
-            avg_score=Avg('score')
+            avg_score=Avg('score'),
+            avg_points=Avg('points'),
         ).order_by('grade')
 
         # 按快照统计，未答题也进入分母；题库后续修改不改变历史结果。
+        # 操作题没有 correct_option，得分率必须走 answer_ratio（按小项），
+        # 否则会一律算成 0% 正确率。
+        # 老快照（schema v1）没存分值，按 source_question_id 回题库补，
+        # 否则每题会显示「平均得分 0 / 0 分」却又是 100% 全对。
+        snapshots = [
+            sub for sub in subs
+            if sub.snapshot_version == 1 and sub.snapshot_json
+        ]
+        missing_score_ids = {
+            item.get('source_question_id')
+            for sub in snapshots
+            for item in sub.snapshot_json.get('questions', [])
+            if not (item.get('points') or item.get('score')) and item.get('source_question_id')
+        }
+        bank_scores = (
+            {pk: float(score or 0) for pk, score in
+             Question.objects.filter(pk__in=missing_score_ids).values_list('pk', 'score')}
+            if missing_score_ids else {}
+        )
+        # 题库也没有（题被删了）时，退回本场卷面满分在题数上均分
+        session_points = float(session.choice_points or 0) + float(session.operation_points or 0)
+
         question_data = {}
-        for sub in subs:
-            if sub.snapshot_version != 1 or not sub.snapshot_json:
-                continue
+        for sub in snapshots:
             answers = sub.answers
-            for item in sub.snapshot_json.get('questions', []):
+            items = sub.snapshot_json.get('questions', [])
+            even_points = session_points / len(items) if items and session_points else 0
+            for item in items:
                 key = item.get('source_question_id') or item.get('item_id')
+                points = float(item.get('points', item.get('score', 0)) or 0)
+                if not points:
+                    points = bank_scores.get(item.get('source_question_id'), 0) or even_points
                 entry = question_data.setdefault(key, {
                     'question_id': key,
+                    'position': item.get('position'),
                     'text': item.get('text', '')[:60],
+                    'kind': item.get('kind', 'choice'),
+                    'scenario': item.get('scenario'),
+                    'points': round(points, 1),
                     'difficulty': item.get('difficulty', ''),
                     'category': item.get('category', ''),
                     'attempted': 0,
                     'correct': 0,
+                    'earned': 0.0,
                 })
+                ratio = answer_ratio(item, answers.get(item.get('item_id')))
                 entry['attempted'] += 1
-                if answers.get(item.get('item_id')) == item.get('correct_option'):
+                entry['earned'] += ratio * entry['points']
+                if ratio >= 1:
                     entry['correct'] += 1
 
         question_stats = []
         for entry in question_data.values():
             attempted = entry['attempted']
             entry['correct_rate'] = round(entry['correct'] / attempted * 100, 1) if attempted else 0
+            entry['avg_earned'] = round(entry['earned'] / attempted, 2) if attempted else 0
+            entry['earned'] = round(entry['earned'], 2)
+            entry['avg_ratio'] = round(entry['earned'] / (entry['points'] * attempted), 3) if entry['points'] and attempted else 0
             question_stats.append(entry)
 
-        question_stats.sort(key=lambda x: x['correct_rate'])
+        # 先按题号排（同场景在快照里相邻），正确率只在同题内看
+        question_stats.sort(key=lambda x: (x.get('position') or 0, x['question_id']))
 
         return Response({
             'session_id': session.id,
@@ -697,6 +1016,10 @@ class QuizStatsSessionDetailView(APIView):
             'avg_score': round(subs.aggregate(avg=Avg('score'))['avg'], 1),
             'max_score': subs.aggregate(max=Max('score'))['max'],
             'min_score': subs.aggregate(min=Min('score'))['min'],
+            'avg_points': round(subs.aggregate(avg=Avg('points'))['avg'] or 0, 2),
+            'max_points': subs.aggregate(max=Max('max_points'))['max'],
+            # 卷面分口径（M5）：及格率按卷面得分率算，老格式单独计数不混入分母
+            **{k: v for k, v in _volume_stats(subs).items() if k != 'total'},
             'by_grade': list(by_grade),
             'question_stats': question_stats,
             'status_counts': status_counts,
@@ -724,6 +1047,7 @@ class QuizStatsGradeView(APIView):
             'total_submissions': subs.count(),
             'avg_score': round(subs.aggregate(avg=Avg('score'))['avg'], 1),
             'by_session': list(by_session),
+            **{k: v for k, v in _volume_stats(subs).items() if k != 'total'},
         })
 
 
@@ -761,7 +1085,7 @@ class QuizStatsSubmissionsView(APIView):
 
         # 按学生聚合
         from collections import defaultdict
-        student_map = defaultdict(lambda: {'scores': {}})
+        student_map = defaultdict(lambda: {'scores': {}, 'attempt_ids': {}, 'points': {}, 'max_points': {}})
         for sub in subs:
             key = (sub.user_id, sub.user.display_name, sub.grade, sub.class_num_snapshot, sub.student_number_snapshot)
             student_map[key]['display_name'] = sub.user.display_name
@@ -769,6 +1093,11 @@ class QuizStatsSubmissionsView(APIView):
             student_map[key]['class_num'] = sub.class_num_snapshot
             student_map[key]['student_number'] = sub.student_number_snapshot
             student_map[key]['scores'][sub.session_id] = sub.score
+            # 供教师端「看答卷」定位到具体那一次提交
+            student_map[key]['attempt_ids'][sub.session_id] = sub.id
+            # 卷面分（按分块总分结算的原始分）
+            student_map[key]['points'][sub.session_id] = sub.points
+            student_map[key]['max_points'][sub.session_id] = sub.max_points
 
         rows = []
         for (uid, dname, grade, cls, snum), data in sorted(student_map.items()):
@@ -779,6 +1108,9 @@ class QuizStatsSubmissionsView(APIView):
                 'class_num': cls,
                 'student_number': snum,
                 'scores': [data['scores'].get(sid) for sid in session_ids],
+                'attempt_ids': [data['attempt_ids'].get(sid) for sid in session_ids],
+                'points': [data['points'].get(sid) for sid in session_ids],
+                'max_points': [data['max_points'].get(sid) for sid in session_ids],
             }
             # 计算该学生平均
             scores = [s for s in row['scores'] if s is not None]
@@ -788,4 +1120,85 @@ class QuizStatsSubmissionsView(APIView):
         return Response({
             'sessions': [{'id': sid, 'title': session_titles[sid]} for sid in session_ids],
             'students': rows,
+        })
+
+
+class QuizSubmissionReviewView(APIView):
+    """GET /api/admin/info/submissions/<id>/review/ 教师查看某次作答的逐题解析。
+
+    与学生端成绩页同一套 `build_question_reviews`，保证师生看到的口径一致；
+    唯一的区别是教师端可以看任意一次（含非最高分）提交。
+    """
+    permission_classes = [IsTeacher]
+
+    def get(self, request, pk):
+        attempts = scope_by_grade(
+            QuizSubmission.objects.filter(
+                session__in=_teacher_sessions(request.user),
+            ).select_related('session', 'user'),
+            request.user,
+        )
+        attempt = attempts.filter(pk=pk).first()
+        if attempt is None:
+            return Response({'error': '作答不存在或不在管理范围内'}, status=404)
+        if attempt.snapshot_version != 1 or not attempt.snapshot_json:
+            return Response({
+                'error': '这是一条旧格式作答，逐题解析无法可靠还原',
+                'code': 'legacy_attempt',
+            }, status=409)
+
+        # 教师端保留全对题的解析，方便讲评时直接投影
+        reviews = build_question_reviews(
+            attempt.snapshot_json, attempt.answers, explanation_for_correct=True,
+        )
+        student = attempt.user
+        return Response({
+            'attempt_id': attempt.pk,
+            'session_id': attempt.session_id,
+            'session_title': attempt.session.title,
+            'status': attempt.status,
+            'attempt_no': attempt.attempt_no,
+            'student': {
+                'id': student.pk,
+                'display_name': student.display_name or student.username,
+                'username': student.username,
+                'grade': attempt.grade or student.grade,
+                'class_num': attempt.class_num_snapshot or student.class_num,
+                'student_number': attempt.student_number_snapshot or student.student_number,
+            },
+            'score': attempt.score,
+            'points': attempt.points,
+            'max_points': attempt.max_points,
+            'correct_count': attempt.correct_count,
+            'total_count': attempt.total_count,
+            'started_at': attempt.started_at,
+            'submitted_at': attempt.submitted_at,
+            'question_reviews': reviews,
+        })
+
+
+class HexCatalogView(APIView):
+    """GET /api/admin/info/hex/cards/ 海克斯卡池定义。
+
+    含尚未实现的卡：老师可以提前禁用，学生抽卡时只会抽到已实现的。
+    """
+    permission_classes = [IsTeacher]
+
+    def get(self, request):
+        from .hex_cards import (
+            DEFAULT_GOLD_RATE, DEFAULT_PURPLE_RATE, HEX_REDRAW_COST,
+            PRISMATIC_RATE, RARITY_LABELS, RARITY_ORDER, catalog_payload,
+        )
+        return Response({
+            'cards': catalog_payload(),
+            'rarities': [
+                {'key': rarity, 'label': RARITY_LABELS[rarity]}
+                for rarity in RARITY_ORDER
+            ],
+            'defaults': {
+                'prismatic_rate': PRISMATIC_RATE,
+                'gold_rate': DEFAULT_GOLD_RATE,
+                'purple_rate': DEFAULT_PURPLE_RATE,
+                'redraw_cost': HEX_REDRAW_COST,
+            },
         })

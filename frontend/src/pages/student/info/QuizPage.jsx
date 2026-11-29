@@ -1,17 +1,58 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import Navbar from '../../../components/Navbar.jsx'
+import RichQuestionText from '../../../components/RichQuestionText.jsx'
 import {
+  drawInfoQuizHex,
+  skipInfoQuizHexQuestion,
+  clearInfoQuizHexSkip,
   saveInfoQuizAnswers,
   startInfoQuizAttempt,
   submitInfoQuizAttempt,
+  useInfoQuizHex,
 } from '../../../api/info.js'
 import { useChat } from '../../../contexts/ChatContext.jsx'
-import { Loader, Clock, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Loader, Clock, ChevronLeft, ChevronRight, Star } from 'lucide-react'
+import HexDrawOverlay from './HexDrawOverlay.jsx'
+import HexCardDetails from './HexCardDetails.jsx'
+import HexEffects from './HexEffects.jsx'
+import QuizHexActions from './QuizHexActions.jsx'
+import OperationAnswer from './operation/OperationAnswer.jsx'
+import ScenarioBanner from './operation/ScenarioBanner.jsx'
+import { KIND_LABEL, answeredCount, buildPages, isAnswered, isChoiceKind, pageIndexOf } from './operation/answers.js'
+import {
+  SOUP_LINES,
+  makeArithmeticQuestions,
+  pickTraditionalItems,
+  rarityMeta,
+  shuffleOptions,
+  toTraditional,
+} from './hexEffects.js'
+import './hex.css'
+import './operation/operation.css'
 
 // 作答保存去抖时间：从 400ms 调大到 1500ms，把快速连续作答合并成一次写入，
 // 显著降低全班并发作答时的 SQLite 写锁压力（页面切换/离开时有兜底强制保存）
 const SAVE_DELAY_MS = 1500
+const answerKey = (answers, backups) => JSON.stringify([answers, backups])
+
+const INITIAL_FX = {
+  blackout: false,
+  brightness: 100,
+  mirror: false,
+  rotate: 0,
+  nightMode: false,
+  neon: null,
+  font: null,
+  fontSize: {},
+  traditional: {},
+  drift: {},
+}
+
+const BUFFER_HINT = '缓冲中……'
+
+// 放在组件外：避免在渲染作用域里直接调用 Math.random（React Compiler purity 规则）
+const pickSoupLine = () => SOUP_LINES[Math.floor(Math.random() * SOUP_LINES.length)]
 
 export default function QuizPage() {
   const { sessionId } = useParams()
@@ -34,18 +75,72 @@ export default function QuizPage() {
   const [timeLeft, setTimeLeft] = useState(null)
   const [currentIdx, setCurrentIdx] = useState(0)
 
+  // ── 海克斯相关状态 ──
+  const [hexCard, setHexCard] = useState(null)
+  const [hexDrawing, setHexDrawing] = useState(false)
+  const [hexReady, setHexReady] = useState(false)
+  const [hexError, setHexError] = useState('')
+  const [hexRedraw, setHexRedraw] = useState(null)
+  const [hexRedrawing, setHexRedrawing] = useState(false)
+  // 每次抽到新卡就 +1，用来重播揭示动画
+  const [hexSeq, setHexSeq] = useState(0)
+  const [fx, setFx] = useState(INITIAL_FX)
+  const [blockState, setBlockState] = useState({ active: false, reason: '' })
+  const [popup, setPopup] = useState(null)
+  const [arithmetic, setArithmetic] = useState(null)
+  const [submitTries, setSubmitTries] = useState(0)
+  const [wrapUp, setWrapUp] = useState(null)
+  const [marks, setMarks] = useState({})
+  const [note, setNote] = useState('')
+  // 「跳过一题」：按答对计分的题号，最多 1 个
+  const [skipPositions, setSkipPositions] = useState([])
+  const [skipBusy, setSkipBusy] = useState(false)
+  const [backupAnswers, setBackupAnswers] = useState({})
+  const [backupTarget, setBackupTarget] = useState(null)
+  const [betDraft, setBetDraft] = useState([])
+  const [betCandidates, setBetCandidates] = useState([])
+  const [interaction, setInteraction] = useState({})
+  const [swapOffer, setSwapOffer] = useState(null)
+  const [swapDraft, setSwapDraft] = useState([])
+  const [timeEffect, setTimeEffect] = useState({})
+  const [lastStandActive, setLastStandActive] = useState(false)
+  const [hexBusy, setHexBusy] = useState(false)
+
   const answersRef = useRef({})
+  const backupAnswersRef = useRef({})
+  const hexActionRef = useRef(null)
   const revisionRef = useRef(0)
   const attemptIdRef = useRef(null)
   const deadlineRef = useRef(null)
+  const lastStandBoundaryRef = useRef(null)
   const serverOffsetRef = useRef(0)
   const saveTimerRef = useRef(null)
   const saveChainRef = useRef(Promise.resolve())
-  const lastSavedRef = useRef('{}')
+  const lastSavedRef = useRef(answerKey({}, {}))
   const autoSubmittedRef = useRef(false)
+  const blockTimerRef = useRef(null)
+  const arithmeticDoneRef = useRef(false)
+
+  const drawnHexId = hexCard?.id || ''
+  const hexId = hexReady ? drawnHexId : ''
+  const hexParams = hexCard?.params || {}
+
+  const patchFx = useCallback((patch) => {
+    setFx(prev => (typeof patch === 'function' ? { ...prev, ...patch(prev) } : { ...prev, ...patch }))
+  }, [])
+
+  const setBlocked = useCallback((active, reason = '') => {
+    setBlockState({ active, reason })
+  }, [])
+
+  const blockFor = useCallback((seconds, reason) => {
+    setBlocked(true, reason)
+    window.clearTimeout(blockTimerRef.current)
+    blockTimerRef.current = window.setTimeout(() => setBlocked(false, ''), seconds * 1000)
+  }, [setBlocked])
 
   const persistAnswers = useCallback((answerSnapshot, { keepalive = false, silent = false } = {}) => {
-    const serialized = JSON.stringify(answerSnapshot)
+    const serialized = answerKey(answerSnapshot, backupAnswersRef.current)
     if (!attemptIdRef.current || serialized === lastSavedRef.current) {
       return saveChainRef.current
     }
@@ -54,7 +149,8 @@ export default function QuizPage() {
       .catch(() => undefined)
       .then(async () => {
         const latest = answersRef.current
-        const latestSerialized = JSON.stringify(latest)
+        const backups = backupAnswersRef.current
+        const latestSerialized = answerKey(latest, backups)
         if (latestSerialized === lastSavedRef.current) return
         const data = await saveInfoQuizAnswers(
           sessionId,
@@ -62,6 +158,7 @@ export default function QuizPage() {
             attempt_id: attemptIdRef.current,
             revision: revisionRef.current,
             answers: latest,
+            backup_answers: backups,
           },
           { keepalive },
         )
@@ -78,23 +175,32 @@ export default function QuizPage() {
     return saveChainRef.current
   }, [sessionId])
 
-  const handleSubmit = useCallback(async (auto = false) => {
+  const doSubmit = useCallback(async (auto = false) => {
     if (submitting || !attemptIdRef.current) return
     if (!auto) {
-      const unanswered = questions.filter(q => !answersRef.current[q.id])
+      const unanswered = questions.filter((q, index) => (
+        !isAnswered(q, answersRef.current[q.id]) && !skipPositions.includes(index + 1)
+      ))
       if (unanswered.length > 0 && !window.confirm(`还有 ${unanswered.length} 题未作答，确定提交吗？`)) return
     }
 
     clearTimeout(saveTimerRef.current)
     setSubmitting(true)
     setError('')
+    await hexActionRef.current
     await persistAnswers(answersRef.current)
     try {
       await submitInfoQuizAttempt(sessionId, {
         attempt_id: attemptIdRef.current,
         revision: revisionRef.current,
         answers: answersRef.current,
+        backup_answers: backupAnswersRef.current,
       })
+      if (drawnHexId === 'delayed_result') {
+        setBlocked(true, '延迟开奖')
+        setWrapUp({ left: hexParams.delay || 25 })
+        return
+      }
       navigate(`/student/quiz-result/${sessionId}`)
     } catch (err) {
       if (err.data?.result_available || err.code === 'attempt_completed') {
@@ -105,7 +211,117 @@ export default function QuizPage() {
       setSubmitting(false)
       autoSubmittedRef.current = false
     }
-  }, [navigate, persistAnswers, questions, sessionId, submitting])
+  }, [drawnHexId, hexParams.delay, navigate, persistAnswers, questions, sessionId, setBlocked, skipPositions, submitting])
+
+  const restoreHexState = useCallback((hex) => {
+    const effects = hex?.effects || {}
+    const backups = effects.backup_answers || {}
+    backupAnswersRef.current = backups
+    setBackupAnswers(backups)
+    setBackupTarget(null)
+    setInteraction(effects.interaction || {})
+    setSwapOffer(hex?.swap_offer || null)
+    setSwapDraft([])
+    setTimeEffect(effects)
+    lastStandBoundaryRef.current = hex?.card?.id === 'last_stand'
+      ? Date.parse(effects.original_deadline_at) || null : null
+    setLastStandActive(false)
+    setBetCandidates(hex?.bet_candidates || [])
+    setBetDraft([])
+    setSkipPositions(effects.skip_positions || [])
+  }, [])
+
+  const readClock = useCallback(() => {
+    const now = Date.now() + serverOffsetRef.current
+    const boundary = lastStandBoundaryRef.current
+    const deadline = deadlineRef.current
+    const showOriginal = boundary != null && now < boundary
+    setLastStandActive(boundary != null && !showOriginal && now < deadline)
+    if (!deadline) {
+      setTimeLeft(null)
+      return null
+    }
+    const remaining = Math.max(0, Math.ceil(((showOriginal ? boundary : deadline) - now) / 1000))
+    setTimeLeft(remaining)
+    return remaining
+  }, [])
+
+  const syncClock = useCallback((data) => {
+    const serverTime = Date.parse(data.server_time)
+    if (Number.isFinite(serverTime)) serverOffsetRef.current = serverTime - Date.now()
+    deadlineRef.current = data.deadline_at ? Date.parse(data.deadline_at) : null
+    readClock()
+  }, [readClock])
+
+  const handleHexAction = (itemIds) => {
+    if (hexActionRef.current || submitting || timeLeft === 0 || blockState.active) return
+    clearTimeout(saveTimerRef.current)
+    setHexBusy(true)
+    setError('')
+    hexActionRef.current = (async () => {
+      try {
+        await persistAnswers(answersRef.current)
+        if (lastSavedRef.current !== answerKey(answersRef.current, backupAnswersRef.current)) {
+          throw new Error('请先成功保存答案，再使用海克斯。')
+        }
+        const data = await useInfoQuizHex(sessionId, {
+          attempt_id: attemptIdRef.current,
+          revision: revisionRef.current,
+          item_ids: itemIds,
+        })
+        revisionRef.current = data.revision
+        setInteraction(data.hex.effects?.interaction || {})
+        if (Array.isArray(data.questions)) {
+          const freshAnswers = data.saved_answers || {}
+          answersRef.current = freshAnswers
+          lastSavedRef.current = answerKey(freshAnswers, backupAnswersRef.current)
+          setAnswers(freshAnswers)
+          setQuestions(data.questions.map(item => ({ ...item, id: item.item_id })))
+          setSwapOffer(data.hex.swap_offer || null)
+          setSwapDraft([])
+        }
+        setBetDraft([])
+      } catch (err) {
+        setError(err?.message || '海克斯使用失败，请稍后重试')
+      } finally {
+        hexActionRef.current = null
+        setHexBusy(false)
+      }
+    })()
+  }
+
+  const handleSubmit = useCallback((auto = false) => {
+    if (submitting || !attemptIdRef.current) return
+    if (blockState.active) return
+
+    // 三段提交：必须连点三次
+    if (!auto && hexId === 'three_submit') {
+      const need = hexParams.clicks || 3
+      const next = submitTries + 1
+      if (next < need) {
+        setSubmitTries(next)
+        setPopup({
+          type: 'notice',
+          title: '三段提交',
+          text: `已按 ${next}/${need} 次，还要再点 ${need - next} 次才能提交。`,
+        })
+        return
+      }
+    }
+
+    // 反向欧气：先做 5 道算术题
+    if (!auto && hexId === 'reverse_luck' && !arithmeticDoneRef.current) {
+      setArithmetic({
+        list: makeArithmeticQuestions(hexParams.questions || 5),
+        index: 0,
+        input: '',
+        wrong: false,
+      })
+      return
+    }
+
+    doSubmit(auto)
+  }, [blockState.active, doSubmit, hexId, hexParams.clicks, hexParams.questions, submitTries, submitting])
 
   useEffect(() => {
     const raw = localStorage.getItem('user')
@@ -118,6 +334,12 @@ export default function QuizPage() {
       } catch { /* ignore invalid local display cache */ }
     }
 
+    // 草稿纸与标注按场次持久化，重做时仍在
+    try {
+      setNote(localStorage.getItem(`hex-note-${sessionId}`) || '')
+      setMarks(JSON.parse(localStorage.getItem(`hex-marks-${sessionId}`) || '{}'))
+    } catch { /* ignore broken local cache */ }
+
     let cancelled = false
     setLoading(true)
     setError('')
@@ -127,7 +349,12 @@ export default function QuizPage() {
         const normalizedQuestions = (data.questions || []).map(item => ({ ...item, id: item.item_id }))
         const initialAnswers = {}
         normalizedQuestions.forEach(item => {
-          if (data.saved_answers?.[item.id]) initialAnswers[item.id] = data.saved_answers[item.id]
+          if (data.saved_answers?.[item.id]) {
+            initialAnswers[item.id] = data.saved_answers[item.id]
+          } else if (item.kind === 'order' && item.steps?.length) {
+            // 排序题看到的那一列就是答案：不预填的话"没动过"会被判成未作答 0 分
+            initialAnswers[item.id] = item.steps.map(step => step.id)
+          }
         })
         setQuiz(data.quiz)
         setQuestions(normalizedQuestions)
@@ -136,12 +363,41 @@ export default function QuizPage() {
         revisionRef.current = data.revision || 0
         attemptIdRef.current = data.attempt_id
         setAttemptId(data.attempt_id)
-        lastSavedRef.current = JSON.stringify(
-          Object.fromEntries(Object.entries(initialAnswers).filter(([, value]) => value)),
-        )
-        serverOffsetRef.current = new Date(data.server_time).getTime() - Date.now()
-        deadlineRef.current = data.deadline_at ? new Date(data.deadline_at).getTime() : null
-        setTimeLeft(data.remaining_seconds)
+        restoreHexState(data.hex)
+        lastSavedRef.current = answerKey(initialAnswers, backupAnswersRef.current)
+        syncClock(data)
+
+        // 海克斯：已抽过直接恢复卡面，未抽过则进入抽卡流程
+        if (data.hex?.card) {
+          setHexCard(data.hex.card)
+          setHexSeq(n => n + 1)
+          setHexRedraw(data.hex.redraw || null)
+          setHexReady(true)
+        } else if (data.hex?.enabled) {
+          setHexDrawing(true)
+          drawInfoQuizHex(sessionId)
+            .then((drawn) => {
+              if (cancelled) return
+              if (drawn?.hex?.card) {
+                setHexCard(drawn.hex.card)
+                setHexSeq(n => n + 1)
+                setHexRedraw(drawn.hex.redraw || null)
+                restoreHexState(drawn.hex)
+                syncClock(drawn)
+              } else {
+                setHexError('海克斯抽取失败，本场按普通模式作答')
+                setHexReady(true)
+              }
+            })
+            .catch(() => {
+              if (cancelled) return
+              setHexError('海克斯抽取失败，本场按普通模式作答')
+              setHexReady(true)
+            })
+            .finally(() => { if (!cancelled) setHexDrawing(false) })
+        } else {
+          setHexReady(true)
+        }
       })
       .catch((err) => {
         if (cancelled) return
@@ -169,36 +425,192 @@ export default function QuizPage() {
       cancelled = true
       window.removeEventListener('pagehide', flushLatestAnswer)
       window.removeEventListener('online', retryPendingAnswer)
+      window.clearTimeout(blockTimerRef.current)
       flushLatestAnswer()
       setChatContext(null)
       setChatDisabled?.(false)
     }
-  }, [closeChat, navigate, persistAnswers, sessionId, setChatContext, setChatDisabled])
+  }, [closeChat, navigate, persistAnswers, restoreHexState, sessionId, setChatContext, setChatDisabled, syncClock])
+
+  // 鬼画符：拿到卡后决定哪一半题目变繁体
+  useEffect(() => {
+    if (hexId === 'traditional' && questions.length) {
+      patchFx({ traditional: pickTraditionalItems(questions) })
+    }
+  }, [hexId, questions, patchFx])
+
+  // 延迟开奖倒计时
+  useEffect(() => {
+    if (!wrapUp) return undefined
+    if (wrapUp.left <= 0) {
+      navigate(`/student/quiz-result/${sessionId}`, { replace: true })
+      return undefined
+    }
+    const timer = window.setTimeout(() => setWrapUp({ left: wrapUp.left - 1 }), 1000)
+    return () => window.clearTimeout(timer)
+  }, [wrapUp, navigate, sessionId])
 
   useEffect(() => {
     if (!deadlineRef.current) return undefined
     const updateClock = () => {
-      const serverNow = Date.now() + serverOffsetRef.current
-      const remaining = Math.max(0, Math.ceil((deadlineRef.current - serverNow) / 1000))
-      setTimeLeft(remaining)
+      const remaining = readClock()
       if (remaining === 0 && !autoSubmittedRef.current) {
         autoSubmittedRef.current = true
-        handleSubmit(true)
+        doSubmit(true)
       }
     }
     updateClock()
     const timer = window.setInterval(updateClock, 1000)
     return () => window.clearInterval(timer)
-  }, [attemptId, handleSubmit])
+  }, [attemptId, doSubmit, readClock])
 
-  const handleSelect = (questionId, option) => {
-    if (submitting || timeLeft === 0) return
-    const next = { ...answersRef.current, [questionId]: option }
-    answersRef.current = next
-    setAnswers(next)
+  const toggleSkip = useCallback(async (position) => {
+    if (skipBusy || blockState.active) return
+    const isSkipped = skipPositions.includes(position)
+    setSkipBusy(true)
+    try {
+      const data = isSkipped
+        ? await clearInfoQuizHexSkip(sessionId)
+        : await skipInfoQuizHexQuestion(sessionId, position)
+      setSkipPositions(data?.skip_positions || [])
+    } catch (err) {
+      setPopup({ title: '设置保护失败', body: err?.message || '请稍后再试' })
+    } finally {
+      setSkipBusy(false)
+    }
+  }, [blockState.active, sessionId, skipBusy, skipPositions])
+
+  const goTo = useCallback((index) => {
+    if (blockState.active) return
+    setCurrentIdx(index)
+    if (hexId === 'buffering') {
+      blockFor(hexParams.cooldown || 5, BUFFER_HINT)
+    }
+  }, [blockState.active, blockFor, hexId, hexParams.cooldown])
+
+  const acceptHex = () => {
+    setHexReady(true)
+    if (drawnHexId === 'buffering') {
+      blockFor(hexParams.cooldown || 5, BUFFER_HINT)
+    }
+  }
+
+  // 花积分刷新海克斯：余额不足时按钮本身是禁用的，这里再兜一层防连点
+  const redrawHex = async () => {
+    if (!hexRedraw?.available || hexRedrawing) return
+    setHexRedrawing(true)
+    setHexError('')
+    try {
+      const drawn = await drawInfoQuizHex(sessionId, { refresh: true })
+      if (drawn?.hex?.card) {
+        setHexCard(drawn.hex.card)
+        setHexSeq(n => n + 1)
+        setHexRedraw(drawn.hex.redraw || null)
+        restoreHexState(drawn.hex)
+        syncClock(drawn)
+      }
+    } catch (err) {
+      setHexError(err?.message || '刷新失败，请稍后再试')
+    } finally {
+      setHexRedrawing(false)
+    }
+  }
+
+  const scheduleAnswerSave = (next) => {
     setSaveStatus('待保存')
     clearTimeout(saveTimerRef.current)
     saveTimerRef.current = window.setTimeout(() => persistAnswers(next), SAVE_DELAY_MS)
+  }
+
+  const updateBackup = (questionId, option) => {
+    const next = { ...backupAnswersRef.current }
+    if (option) next[questionId] = option
+    else delete next[questionId]
+    backupAnswersRef.current = next
+    setBackupAnswers(next)
+    setBackupTarget(null)
+    scheduleAnswerSave(answersRef.current)
+  }
+
+  const handleSelect = (questionId, option) => {
+    if (submitting || timeLeft === 0 || blockState.active || hexActionRef.current) return
+    if (hexId === 'double_insurance' && backupTarget === questionId) {
+      if (answersRef.current[questionId] !== option) updateBackup(questionId, option)
+      return
+    }
+    const next = { ...answersRef.current, [questionId]: option }
+    answersRef.current = next
+    setAnswers(next)
+    if (backupAnswersRef.current[questionId] === option) updateBackup(questionId, null)
+    else scheduleAnswerSave(next)
+    if (hexId === 'core_bet') setBetDraft(prev => prev.filter(id => id !== questionId))
+
+    // 即时触发的海克斯
+    const current = questions.find(item => item.id === questionId)
+    if (hexId === 'drift' && current) {
+      patchFx(prev => ({
+        drift: { ...prev.drift, [questionId]: shuffleOptions(current.options) },
+      }))
+    }
+    if (hexId === 'freeze') {
+      blockFor(hexParams.freeze_seconds || 2, '冰封千里')
+    }
+    if (hexId === 'soup') {
+      setPopup({
+        type: 'notice',
+        title: '毒鸡汤',
+        text: pickSoupLine(),
+      })
+    }
+  }
+
+  // 操作题（连线 / 匹配 / 排序）：整题的答案是对象或数组，清空等于「未作答」
+  const handleOperationChange = (questionId, next) => {
+    if (submitting || timeLeft === 0 || blockState.active || hexActionRef.current) return
+    const nextAnswers = { ...answersRef.current }
+    const isEmptyObject = next && typeof next === 'object' && !Array.isArray(next)
+      && Object.keys(next).length === 0
+    if (!next || isEmptyObject || (Array.isArray(next) && next.length === 0)) {
+      delete nextAnswers[questionId]
+    } else {
+      nextAnswers[questionId] = next
+    }
+    answersRef.current = nextAnswers
+    setAnswers(nextAnswers)
+    scheduleAnswerSave(nextAnswers)
+  }
+
+  const checkArithmetic = () => {
+    if (!arithmetic) return
+    const current = arithmetic.list[arithmetic.index]
+    const value = Number(arithmetic.input)
+    if (!Number.isFinite(value) || value !== current.answer) {
+      setArithmetic({ ...arithmetic, input: '', wrong: true })
+      return
+    }
+    const nextIndex = arithmetic.index + 1
+    if (nextIndex >= arithmetic.list.length) {
+      arithmeticDoneRef.current = true
+      setArithmetic(null)
+      doSubmit(false)
+      return
+    }
+    setArithmetic({ ...arithmetic, index: nextIndex, input: '', wrong: false })
+  }
+
+  const toggleMark = (questionId) => {
+    const next = { ...marks, [questionId]: !marks[questionId] }
+    setMarks(next)
+    try {
+      localStorage.setItem(`hex-marks-${sessionId}`, JSON.stringify(next))
+    } catch { /* 忽略存储失败 */ }
+  }
+
+  const handleNote = (value) => {
+    setNote(value)
+    try {
+      localStorage.setItem(`hex-note-${sessionId}`, value)
+    } catch { /* 忽略存储失败 */ }
   }
 
   const formatTime = (seconds) => {
@@ -214,44 +626,367 @@ export default function QuizPage() {
     return <div className="page-bg"><Navbar username={username} grade={grade} class_num={classNum} /><div style={{ textAlign: 'center', marginTop: 80, padding: 40 }}><p style={{ color: '#e53e3e' }}>{error}</p><Link to="/student/dashboard?course=info" className="btn btn-secondary">返回主页</Link></div></div>
   }
 
-  const q = questions[currentIdx]
+  // 一页 = 一个场景包里的全部小题（快照保证同场景相邻），散题一题一页
+  const pages = buildPages(questions)
+  const pageIndex = Math.min(currentIdx, Math.max(0, pages.length - 1))
+  const pageItems = pages[pageIndex]?.items || []
+  const q = pageItems[0]
+  const meta = hexCard ? rarityMeta(hexCard.rarity) : null
+  const dimOpacity = Math.min(0.72, (100 - (fx.brightness || 100)) / 100)
+  const pageTransform = `rotate(${fx.rotate || 0}deg) scaleX(${fx.mirror ? -1 : 1})`
+
+  const optionsOf = (item) => {
+    if (!item) return []
+    const drifted = fx.drift[item.id]
+    if (drifted) return drifted
+    const options = item.options || {}
+    const letters = Object.keys(options)
+    if (letters.length) return letters.map(letter => ({ letter, text: options[letter] }))
+    return ['A', 'B', 'C', 'D'].map(letter => ({ letter, text: item.options?.[letter] }))
+  }
+  const textOf = (item) => (item && fx.traditional[item.id] ? toTraditional(item.text) : item?.text)
+  const reviewPage = interaction.review?.item_id
+    ? pageIndexOf(pages, interaction.review.item_id)
+    : -1
+  const choosingBackup = hexId === 'double_insurance' && q?.id === backupTarget
+  const hexActionsDisabled = submitting || timeLeft === 0 || blockState.active || hexBusy
+  const showingHexOverlay = !hexReady && (hexDrawing || Boolean(hexCard))
+  const choiceAnswered = answeredCount(questions, answers)
+  // 场景说明只挂在组首题上，跳到组内其它小题时从组首补一份
+  const scenarioIntro = q?.scenario
+    ? (q.scenario.intro || (
+      questions.find(item => item.scenario?.id === q.scenario.id && item.scenario.intro)?.scenario.intro || ''
+    ))
+    : ''
+  const wideLayout = pageItems.some(item => !isChoiceKind(item))
+  const pagePoints = pageItems.reduce((sum, item) => sum + (Number(item.score) || 0), 0)
+  const pageKindSummary = pageItems.length > 1
+    ? pageItems.map(item => KIND_LABEL[item.kind] || '操作题').join(' + ')
+    : (KIND_LABEL[q?.kind] || '操作题')
+
   return (
     <div className="page-bg" style={{ '--bg-gradient': 'linear-gradient(135deg, #11998e 0%, #38ef7d 100%)' }}>
-      <Navbar username={username} grade={grade} class_num={classNum} />
-      <main className="main-content" style={{ maxWidth: 720 }}>
+      {!showingHexOverlay && <Navbar username={username} grade={grade} class_num={classNum} />}
+
+      {showingHexOverlay && (
+        <HexDrawOverlay
+          drawing={hexDrawing}
+          card={hexCard}
+          error={hexError}
+          redraw={hexRedraw}
+          revealKey={hexSeq}
+          onAccept={acceptHex}
+          onRedraw={redrawHex}
+          redrawing={hexRedrawing}
+        />
+      )}
+
+      {hexReady && hexCard && (
+        <HexEffects
+          card={hexCard}
+          ctx={{
+            questions,
+            answersRef,
+            currentIdx,
+            patchFx,
+            setBlocked,
+            jumpToFirst: () => setCurrentIdx(0),
+          }}
+        />
+      )}
+
+      {/* 视觉类遮罩 */}
+      {fx.blackout && <div className="hex-veil hex-veil-black" aria-hidden="true" />}
+      {hexId === 'low_battery' && <div className="hex-dim" style={{ opacity: dimOpacity }} aria-hidden="true" />}
+      {blockState.active && hexId !== 'delayed_result' && (
+        <div className={`hex-veil ${hexId === 'buffering' ? 'hex-veil-buffer' : 'hex-veil-frost'}`}>
+          {hexId === 'buffering' && <div className="hex-spinner" style={{ borderTopColor: '#11998e', borderColor: 'rgba(17,153,142,0.2)' }} />}
+          <p className="hex-veil-text">{blockState.reason || '请稍候'}</p>
+        </div>
+      )}
+      {wrapUp && (
+        <div className="hex-veil hex-veil-frost">
+          <p className="hex-veil-text">延迟开奖：{wrapUp.left} 秒后显示成绩</p>
+        </div>
+      )}
+
+      {popup && (
+        <div className="hex-popup-mask" role="dialog" aria-modal="true">
+          <div className="hex-popup">
+            <h4>{popup.title}</h4>
+            <p>{popup.text}</p>
+            <div className="hex-popup-actions">
+              <button type="button" className="primary" onClick={() => setPopup(null)}>确定</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {arithmetic && (
+        <div className="hex-popup-mask" role="dialog" aria-modal="true">
+          <div className="hex-popup">
+            <h4>反向欧气 · 第 {arithmetic.index + 1}/{arithmetic.list.length} 题</h4>
+            <p>算出结果才能提交：<strong>{arithmetic.list[arithmetic.index].text} = ?</strong></p>
+            <input
+              type="number"
+              value={arithmetic.input}
+              autoFocus
+              onChange={e => setArithmetic({ ...arithmetic, input: e.target.value, wrong: false })}
+              onKeyDown={e => { if (e.key === 'Enter') checkArithmetic() }}
+            />
+            {arithmetic.wrong && <p style={{ color: '#c53030', fontSize: 12, marginTop: -6 }}>答案不对，再算一次</p>}
+            <div className="hex-popup-actions">
+              <button type="button" className="primary" onClick={checkArithmetic}>提交答案</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <main
+        className="main-content"
+        inert={!hexReady}
+        style={{
+          maxWidth: wideLayout ? 880 : 720,
+          transform: pageTransform,
+          transition: 'transform 0.6s ease',
+          filter: fx.nightMode ? 'brightness(0.45) saturate(0.85)' : (fx.neon ? 'saturate(1.4) hue-rotate(16deg)' : undefined),
+        }}
+      >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, padding: '16px 20px', background: '#fff', borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
           <div>
             <h2 style={{ margin: 0, fontSize: '1.1rem' }}>{quiz?.title}</h2>
             <p style={{ margin: '4px 0 0', color: '#666', fontSize: '0.85rem' }}>{quiz?.num_questions} 题 · {quiz?.time_limit ? `${quiz.time_limit}分钟` : '不限时'}</p>
             {saveStatus && <p aria-live="polite" style={{ margin: '4px 0 0', color: saveStatus === '保存失败' ? '#e53e3e' : '#777', fontSize: '0.78rem' }}>{saveStatus}</p>}
           </div>
-          {timeLeft !== null && <div style={{ fontSize: '1.4rem', fontWeight: 700, color: timeLeft < 60 ? '#e53e3e' : '#11998e', fontVariantNumeric: 'tabular-nums' }}><Clock size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />{formatTime(timeLeft)}</div>}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            {hexReady && hexCard && meta && (
+              <HexCardDetails card={hexCard} meta={meta} />
+            )}
+            {hexReady && timeLeft !== null && <div style={{ fontSize: '1.4rem', fontWeight: 700, color: timeLeft < 60 ? '#e53e3e' : '#11998e', fontVariantNumeric: 'tabular-nums' }}><Clock size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />{formatTime(timeLeft)}</div>}
+          </div>
         </div>
+
+        {hexId === 'time_expansion' && timeEffect.extra_seconds > 0 && (
+          <p className="hex-quiz-info">时间扩容已增加 {timeEffect.extra_seconds} 秒。</p>
+        )}
+        {hexId === 'last_stand' && timeEffect.extra_seconds > 0 && (
+          <p className="hex-quiz-info" role="status">
+            {lastStandActive ? '最后一搏已触发，当前为续时倒计时。' : '倒计时归零时自动续 90 秒。'}
+          </p>
+        )}
+        {hexId === 'self_improvement' && timeEffect.target_raw_score != null && (
+          <p className="hex-quiz-info">本次原始分达到 {timeEffect.target_raw_score}，额外获得 200 积分。</p>
+        )}
 
         {error && <div role="alert" style={{ color: '#c53030', background: '#fff5f5', padding: 12, borderRadius: 8, marginBottom: 16 }}>{error}</div>}
 
         <div style={{ marginBottom: 24 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#666', marginBottom: 6 }}><span>第 {currentIdx + 1} / {questions.length} 题</span><span>{Object.values(answers).filter(Boolean).length} 已答</span></div>
-          <div style={{ height: 6, background: '#e0e0e0', borderRadius: 3 }}><div style={{ height: '100%', width: `${questions.length ? ((currentIdx + 1) / questions.length) * 100 : 0}%`, background: 'linear-gradient(90deg, #11998e, #38ef7d)', borderRadius: 3 }} /></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#666', marginBottom: 6 }}>
+            <span>
+              第 {pageIndex + 1} / {pages.length} 页
+              {pageItems.length > 1 ? ` · 本页 ${pageItems.length} 小题` : ''}
+            </span>
+            <span>{choiceAnswered} / {questions.length} 已答</span>
+          </div>
+          <div style={{ height: 6, background: '#e0e0e0', borderRadius: 3 }}><div style={{ height: '100%', width: `${pages.length ? ((pageIndex + 1) / pages.length) * 100 : 0}%`, background: 'linear-gradient(90deg, #11998e, #38ef7d)', borderRadius: 3 }} /></div>
         </div>
 
-        {q && <div style={{ background: '#fff', borderRadius: 12, padding: 24, boxShadow: '0 2px 12px rgba(0,0,0,0.08)', marginBottom: 16 }}>
-          <div style={{ fontSize: '0.95rem', color: '#333', lineHeight: 1.7, marginBottom: 20 }}><span style={{ fontWeight: 700, color: '#11998e', marginRight: 8 }}>Q{currentIdx + 1}.</span>{q.text}</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {['A', 'B', 'C', 'D'].map(opt => {
-              const selected = answers[q.id] === opt
-              return <button key={opt} type="button" disabled={submitting || timeLeft === 0} onClick={() => handleSelect(q.id, opt)} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 16px', borderRadius: 8, border: selected ? '2px solid #11998e' : '2px solid #e0e0e0', background: selected ? '#e8f8f5' : '#fff', cursor: 'pointer', textAlign: 'left', fontSize: '0.9rem', color: '#333' }}><span style={{ width: 26, height: 26, borderRadius: '50%', background: selected ? '#11998e' : '#e0e0e0', color: selected ? '#fff' : '#666', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, flexShrink: 0 }}>{opt}</span><span>{q.options?.[opt]}</span></button>
-            })}
-          </div>
+        {pageItems.length > 0 && <div style={{ background: '#fff', borderRadius: 12, padding: 24, boxShadow: '0 2px 12px rgba(0,0,0,0.08)', marginBottom: 16 }}>
+          {q.scenario && (
+            <ScenarioBanner
+              scenario={q.scenario}
+              intro={scenarioIntro}
+              kindLabel={pageKindSummary}
+              points={pagePoints}
+              whole={pageItems.length >= (q.scenario.question_count || pageItems.length)}
+            />
+          )}
+          {pageItems.map((item, subIndex) => {
+            const options = optionsOf(item)
+            const excludedOptions = interaction.excluded_options?.[item.id] || []
+            const fontSize = fx.fontSize[item.id] || null
+            return (
+              <div
+                key={item.id}
+                style={subIndex > 0 ? { borderTop: '1px dashed #e2e8f0', marginTop: 22, paddingTop: 18 } : undefined}
+              >
+                {!item.scenario && !isChoiceKind(item) && (
+                  <p className="op-tag-row">{KIND_LABEL[item.kind] || '操作题'}{item.score ? ` · ${item.score} 分` : ''}</p>
+                )}
+                {pageItems.length > 1 && (
+                  <p className="op-sub-label">
+                    第 {subIndex + 1} 小题 · {KIND_LABEL[item.kind] || '操作题'}
+                    {item.score ? ` · ${item.score} 分` : ''}
+                  </p>
+                )}
+                <div style={{ fontSize: fontSize ? `${fontSize}px` : '0.95rem', color: '#333', lineHeight: 1.7, marginBottom: 20, fontFamily: fx.font || undefined }}>
+                  <span style={{ fontWeight: 700, color: '#11998e', marginRight: 8 }}>Q{item.position || subIndex + 1}.</span>
+                  <RichQuestionText value={textOf(item) || ''} inline />
+                  {hexId === 'core_bet' && betCandidates.includes(item.id) && <span className="hex-tag">中 / 难题</span>}
+                  {hexId === 'mark_doubt' && (
+                    <button
+                      type="button"
+                      onClick={() => toggleMark(item.id)}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, marginLeft: 8, verticalAlign: 'middle' }}
+                      aria-label={marks[item.id] ? '取消标注' : '标注疑问'}
+                      title={marks[item.id] ? '取消标注' : '标注疑问'}
+                    >
+                      <Star size={15} fill={marks[item.id] ? '#e8b923' : 'none'} color={marks[item.id] ? '#e8b923' : '#aaa'} />
+                    </button>
+                  )}
+                </div>
+                {isChoiceKind(item) ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {options.map(({ letter: opt, text }) => {
+                      const selected = answers[item.id] === opt
+                      const backup = backupAnswers[item.id] === opt
+                      const excluded = excludedOptions.includes(opt)
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          disabled={hexActionsDisabled || excluded || (choosingBackup && selected)}
+                          aria-pressed={choosingBackup ? backup : selected}
+                          onClick={() => handleSelect(item.id, opt)}
+                          style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 16px', borderRadius: 8, border: selected ? '2px solid #11998e' : backup ? '2px solid #8d5cc8' : '2px solid #e0e0e0', background: selected ? '#e8f8f5' : backup ? '#f5ecff' : '#fff', cursor: excluded ? 'not-allowed' : 'pointer', textAlign: 'left', fontSize: '0.9rem', color: '#333', opacity: excluded ? 0.52 : 1 }}
+                        >
+                          <span style={{ width: 26, height: 26, borderRadius: '50%', background: selected ? '#11998e' : '#e0e0e0', color: selected ? '#fff' : '#666', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, flexShrink: 0 }}>{opt}</span>
+                          <span>{text}</span>
+                          {excluded && <span className="hex-option-label">已排除</span>}
+                          {hexId === 'double_insurance' && (selected || backup) && (
+                            <span className="hex-option-label">{selected ? '主选' : '备选'}</span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <OperationAnswer
+                    item={item}
+                    value={answers[item.id]}
+                    onChange={(next) => handleOperationChange(item.id, next)}
+                    disabled={hexActionsDisabled}
+                  />
+                )}
+              </div>
+            )
+          })}
         </div>}
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <button className="btn btn-secondary" onClick={() => setCurrentIdx(Math.max(0, currentIdx - 1))} disabled={currentIdx === 0}><ChevronLeft size={18} /> 上一题</button>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', maxWidth: 300 }}>{questions.map((item, index) => <button key={item.id} type="button" onClick={() => setCurrentIdx(index)} style={{ width: 28, height: 28, borderRadius: '50%', border: index === currentIdx ? '2px solid #11998e' : '1px solid #ccc', background: answers[item.id] ? '#11998e' : '#fff', color: answers[item.id] ? '#fff' : '#666' }}>{index + 1}</button>)}</div>
-          {currentIdx < questions.length - 1
-            ? <button className="btn btn-primary" onClick={() => setCurrentIdx(currentIdx + 1)}>下一题 <ChevronRight size={18} /></button>
-            : <button className="btn btn-primary" onClick={() => handleSubmit(false)} disabled={submitting || timeLeft === 0}>{submitting ? <><Loader size={16} className="spin" /> 提交中...</> : '提交小测'}</button>}
+        <QuizHexActions
+          cardId={hexId}
+          question={q}
+          answer={answers[q?.id]}
+          backups={backupAnswers}
+          choosingBackup={choosingBackup}
+          onChooseBackup={() => setBackupTarget(choosingBackup ? null : q.id)}
+          onClearBackup={() => updateBackup(q.id, null)}
+          betCandidates={betCandidates}
+          betDraft={betDraft}
+          onToggleBet={() => setBetDraft(prev => prev.includes(q.id) ? prev.filter(id => id !== q.id) : [...prev, q.id])}
+          interaction={interaction}
+          onUse={handleHexAction}
+          reviewPosition={reviewPage + 1}
+          goToQuestion={() => goTo(reviewPage)}
+          disabled={hexActionsDisabled}
+          hasAnswered={Object.keys(answers).length > 0}
+          swapOffer={swapOffer}
+          swapDraft={swapDraft}
+          onToggleSwap={() => setSwapDraft(prev => prev.includes(q.id) ? prev.filter(id => id !== q.id) : [...prev, q.id])}
+        />
+
+        {hexId === 'skip_one' && q && (() => {
+          const position = q.position || pageIndex + 1
+          const isSkipped = skipPositions.includes(position)
+          const otherSkipped = skipPositions.length > 0 && !isSkipped
+          return (
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+              marginBottom: 14, padding: '10px 14px', borderRadius: 10,
+              background: isSkipped ? '#e8f8f5' : '#f7f8fb',
+              border: `1.5px solid ${isSkipped ? '#11998e' : '#e6e8ef'}`,
+            }}>
+              <span style={{ fontSize: 13, color: '#4a5160' }}>
+                {isSkipped
+                  ? `第 ${position} 题已保护，交卷时按答对计分。`
+                  : otherSkipped
+                    ? `已保护第 ${skipPositions[0]} 题，要改为保护本题吗？`
+                    : '「跳过一题」可指定一道题按答对计分，整卷仍按 100 分结算。'}
+              </span>
+              <button
+                type="button"
+                className={isSkipped ? 'btn btn-secondary' : 'btn btn-primary'}
+                style={{ flex: '0 0 auto', width: 'auto', whiteSpace: 'nowrap', marginLeft: 'auto', fontSize: 13, padding: '5px 12px' }}
+                disabled={skipBusy || blockState.active || submitting || timeLeft === 0}
+                onClick={() => toggleSkip(position)}
+              >
+                {skipBusy ? '处理中…' : isSkipped ? '取消保护' : `保护第 ${position} 题`}
+              </button>
+            </div>
+          )
+        })()}
+
+        {/* 两侧按钮必须 flex:none + nowrap，否则 .btn-primary 的 width:100% 会把「上一题」压成竖排 */}
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' }}>
+          <button
+            className="btn btn-secondary"
+            style={{ flex: '0 0 auto', width: 'auto', whiteSpace: 'nowrap', padding: '10px 14px' }}
+            onClick={() => goTo(Math.max(0, pageIndex - 1))}
+            disabled={pageIndex === 0 || blockState.active}
+          ><ChevronLeft size={18} /> 上一题</button>
+          <div style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+            {pages.map((page, index) => {
+              const first = page.items[0]
+              const doneCount = page.items.filter(item => isAnswered(item, answers[item.id])).length
+              const allDone = doneCount === page.items.length
+              const partial = doneCount > 0 && !allDone
+              const marker = skipPositions.includes(first.position) ? '已保护'
+                : backupAnswers[first.id] ? '已保险'
+                  : interaction.picked_item_ids?.includes(first.id) ? '已押注'
+                    : betDraft.includes(first.id) ? '已选中'
+                      : reviewPage === index ? '待复查'
+                        : swapDraft.includes(first.id) ? '待换题'
+                          : interaction.replaced_positions?.includes(first.position) ? '已换题' : null
+              const last = page.items[page.items.length - 1]
+              return (
+                <button
+                  key={page.scenarioId ?? first.id}
+                  type="button"
+                  disabled={blockState.active}
+                  aria-label={marker ? `第 ${first.position} 题，${marker}` : undefined}
+                  title={marker || (page.items.length > 1 ? `同场景 ${page.items.length} 小题` : undefined)}
+                  onClick={() => goTo(index)}
+                  style={{
+                    minWidth: 28,
+                    height: 28,
+                    padding: page.items.length > 1 ? '0 8px' : 0,
+                    borderRadius: 14,
+                    border: index === pageIndex ? '2px solid #11998e' : '1px solid #ccc',
+                    background: allDone ? '#11998e' : partial ? '#a8e6db' : '#fff',
+                    color: allDone ? '#fff' : '#666',
+                    position: 'relative',
+                    fontSize: page.items.length > 1 ? 12 : 14,
+                  }}
+                >
+                  {page.items.length > 1 ? `${first.position}-${last.position}` : (first.position || index + 1)}
+                  {marker && <span className="hex-quiz-marker" aria-hidden="true">{reviewPage === index ? '!' : '✓'}</span>}
+                  {hexId === 'mark_doubt' && marks[first.id] && <span className="hex-mark" style={{ position: 'absolute', top: -8, right: -6, fontSize: 11 }}>★</span>}
+                </button>
+              )
+            })}
+          </div>
+          {pageIndex < pages.length - 1
+            ? <button className="btn btn-primary" style={{ flex: '0 0 auto', width: 'auto', whiteSpace: 'nowrap', padding: '10px 18px' }} onClick={() => goTo(pageIndex + 1)} disabled={blockState.active}>下一题 <ChevronRight size={18} /></button>
+            : <button className="btn btn-primary" style={{ flex: '0 0 auto', width: 'auto', whiteSpace: 'nowrap', padding: '10px 18px' }} onClick={() => handleSubmit(false)} disabled={submitting || skipBusy || hexBusy || timeLeft === 0 || blockState.active}>{submitting ? <><Loader size={16} className="spin" /> 提交中...</> : (hexId === 'three_submit' ? `提交小测（${submitTries}/3）` : '提交小测')}</button>}
         </div>
+
+        {hexId === 'scratchpad' && (
+          <div className="hex-side">
+            <h4>草稿纸（本场保留，重做时还在）</h4>
+            <textarea value={note} onChange={e => handleNote(e.target.value)} placeholder="随手记录思路、算式或不确定的题号" />
+          </div>
+        )}
+
         <div style={{ textAlign: 'center', marginTop: 20 }}><Link to="/student/dashboard?course=info" style={{ color: '#888', fontSize: '0.85rem' }}>← 返回小测列表</Link></div>
       </main>
     </div>

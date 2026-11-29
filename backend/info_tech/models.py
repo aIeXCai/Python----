@@ -2,6 +2,7 @@ from django.db import models
 from django.utils import timezone
 from users.models import CustomUser
 from users.grade_levels import GRADE_CHOICES
+from .hex_cards import DEFAULT_GOLD_RATE, DEFAULT_PURPLE_RATE
 
 
 class Unit(models.Model):
@@ -36,6 +37,7 @@ class Question(models.Model):
     difficulty  = models.CharField('难度', max_length=10, choices=DIFFICULTY_CHOICES, default='easy')
     category    = models.CharField('知识点分类', max_length=100, blank=True)   # 如 "网络层级结构"
     text        = models.TextField('题目正文')
+    score       = models.PositiveSmallIntegerField('分值', default=2)          # 分值制：卷面满分 = 各题分值之和
     answer      = models.CharField('正确答案', max_length=1)                     # 'A'/'B'/'C'/'D'
     explanation = models.TextField('答案解析', blank=True)
     option_a    = models.CharField('选项A', max_length=500)
@@ -54,6 +56,101 @@ class Question(models.Model):
         return f"{self.unit.name} - {self.text[:30]}..."
 
 
+class OperationScenario(models.Model):
+    """操作题场景（大题包）。
+
+    正式考试里一个场景（如「智慧校园」）会连着考 1 道单选 + 1 道连线 + 1 道匹配 + 1 道排序，
+    场景名与背景说明整包共享，学生端只在组首呈现一次。
+    """
+
+    unit        = models.ForeignKey(Unit, on_delete=models.CASCADE, related_name='operation_scenarios')
+    name        = models.CharField('场景名称', max_length=120)          # 如「智慧校园」
+    intro       = models.TextField('场景说明', blank=True)               # 支持 Markdown / 图片，整包共享
+    order       = models.IntegerField('排序', default=0)
+    created_at  = models.DateTimeField(auto_now_add=True)
+    updated_at  = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = '操作题场景'
+        verbose_name_plural = '操作题场景'
+        ordering = ['order', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['unit', 'name'], name='info_operation_scenario_unique'),
+        ]
+
+    def __str__(self):
+        return f"{self.unit.display_name} · {self.name}"
+
+    @property
+    def question_count(self):
+        return self.questions.count()
+
+    @property
+    def total_score(self):
+        return sum(question.score for question in self.questions.all())
+
+
+class OperationQuestion(models.Model):
+    """操作题（单选 / 连线 / 匹配 / 排序）。结构与判分口径见 docs/prd/quiz-snapshot-v2.md。"""
+
+    KIND_SINGLE_CHOICE = 'single_choice'    # 单选：四选一，场景包内的热身小题
+    KIND_MATCH = 'match'              # 连线：左项 ↔ 右项
+    KIND_CHOICE_MATCH = 'choice_match'  # 匹配：每空选一个选项
+    KIND_ORDER = 'order'              # 排序：把打乱的步骤排回正确顺序
+    KIND_CHOICES = [
+        (KIND_SINGLE_CHOICE, '单选题'),
+        (KIND_MATCH, '连线题'),
+        (KIND_CHOICE_MATCH, '匹配题'),
+        (KIND_ORDER, '排序题'),
+    ]
+    DEFAULT_SCORE = {
+        KIND_SINGLE_CHOICE: 2,
+        KIND_MATCH: 4,
+        KIND_CHOICE_MATCH: 3,
+        KIND_ORDER: 2,
+    }
+
+    unit        = models.ForeignKey(Unit, on_delete=models.CASCADE, related_name='operation_questions')
+    scenario    = models.ForeignKey(
+        OperationScenario, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='questions', verbose_name='所属场景',
+    )
+    kind        = models.CharField('题型', max_length=20, choices=KIND_CHOICES, db_index=True)
+    difficulty  = models.CharField('难度', max_length=10, choices=Question.DIFFICULTY_CHOICES, default='medium')
+    category    = models.CharField('知识点分类', max_length=100, blank=True)
+    text        = models.TextField('题目正文')          # 支持 Markdown（图片 / 代码块）
+    payload_json = models.JSONField('题目素材')          # 作者态：left/right、groups、steps
+    answer_json  = models.JSONField('正确答案')          # 作者态：下标形式，见契约文档
+    score       = models.PositiveSmallIntegerField('分值', default=4)
+    explanation = models.TextField('答案解析', blank=True)
+    created_at  = models.DateTimeField(auto_now_add=True)
+    updated_at  = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = '操作题'
+        verbose_name_plural = '操作题库'
+        ordering = ['id']
+        indexes = [models.Index(fields=['kind', 'unit'], name='info_operation_kind_unit')]
+
+    def __str__(self):
+        return f"[{self.get_kind_display()}] {self.unit.name} - {self.text[:24]}..."
+
+    @property
+    def subitem_count(self):
+        """小项数：连线对数 / 填空数 / 排序位置数 / 单选 1 项。前端展示和判分都用它。"""
+        payload = self.payload_json or {}
+        answer = self.answer_json or {}
+        if self.kind == self.KIND_SINGLE_CHOICE:
+            return 1
+        if self.kind == self.KIND_MATCH:
+            return len(answer.get('right_for_left') or payload.get('left') or [])
+        if self.kind == self.KIND_CHOICE_MATCH:
+            return len(payload.get('groups') or [])
+        if self.kind == self.KIND_ORDER:
+            return len(payload.get('steps') or [])
+        return 0
+
+
 class QuizSession(models.Model):
     """老师发起的一场小测。学生开始时固化独立试卷快照。"""
     STATUS_DRAFT = 'draft'
@@ -68,8 +165,15 @@ class QuizSession(models.Model):
     title           = models.CharField('小测标题', max_length=200)
     created_by      = models.ForeignKey(CustomUser, on_delete=models.CASCADE)
     units           = models.ManyToManyField(Unit, related_name='quiz_sessions')
-    num_questions   = models.IntegerField('题目数量')
+    num_questions   = models.IntegerField('题目数量', default=0)   # 0 = 纯操作题小测
+    operation_questions = models.ManyToManyField(
+        OperationQuestion, blank=True, related_name='quiz_sessions', verbose_name='操作题',
+    )
     difficulty_ratio = models.JSONField('难度比例', default=dict)   # {"easy":7,"medium":2,"hard":1}
+    # ── 分块卷面分（PRD 2026-11-28）──
+    # 0 表示未设置：沿用「题库每题分值直接累加」的口径，纯选择题场次等价于按题数等权。
+    choice_points    = models.DecimalField('选择题总分', max_digits=6, decimal_places=1, default=0)
+    operation_points = models.DecimalField('操作题总分', max_digits=6, decimal_places=1, default=0)
     time_limit      = models.IntegerField('时间限制(分钟)', null=True, blank=True)
     status           = models.CharField(
         '状态', max_length=10, choices=STATUS_CHOICES,
@@ -80,6 +184,11 @@ class QuizSession(models.Model):
     visible_grades  = models.JSONField('可见年级', default=list)    # [] 表示全部年级可见
     visible_classes = models.JSONField('可见班级', default=list)    # [] 表示所选年级全部班级可见
     archived_at     = models.DateTimeField('删除归档时间', null=True, blank=True, db_index=True)
+    # ── 海克斯抽卡（PRD 2026-11-23）──
+    hex_enabled       = models.BooleanField('启用海克斯', default=True)
+    hex_gold_rate     = models.PositiveSmallIntegerField('金色概率(%)', default=DEFAULT_GOLD_RATE)
+    hex_purple_rate   = models.PositiveSmallIntegerField('紫色概率(%)', default=DEFAULT_PURPLE_RATE)
+    hex_disabled_cards = models.JSONField('禁用的海克斯', default=list, blank=True)
     created_at      = models.DateTimeField(auto_now_add=True)
     updated_at      = models.DateTimeField(auto_now=True)
 
@@ -144,6 +253,15 @@ class QuizSubmission(models.Model):
         related_name='reset_quiz_attempts', verbose_name='重置教师',
     )
     reset_reason  = models.CharField('重置原因', max_length=300, blank=True, default='')
+    # ── 海克斯抽卡（PRD 2026-11-23）──
+    hex_card      = models.CharField('海克斯卡', max_length=40, blank=True, default='')
+    hex_rarity    = models.CharField('稀有度', max_length=10, blank=True, default='')
+    hex_drawn_at  = models.DateTimeField('抽卡时间', null=True, blank=True)
+    hex_effects   = models.JSONField('海克斯生效参数', default=dict, blank=True)
+    raw_score     = models.FloatField('原始分（未加成）', null=True, blank=True)
+    # 卷面分（分块给分口径）：points 为实际得分、max_points 为本卷满分，score 仍是百分制供积分使用
+    points        = models.FloatField('卷面得分', null=True, blank=True)
+    max_points    = models.FloatField('卷面满分', null=True, blank=True)
 
     class Meta:
         ordering = ['-submitted_at']
@@ -181,3 +299,66 @@ class QuizSubmission(models.Model):
         except (TypeError, ValueError):
             return {}
         return value if isinstance(value, dict) else {}
+
+
+class HexRedrawCoupon(models.Model):
+    """每生每场可领取一次，领到的券可在后续任意信息科技小测使用。"""
+
+    user = models.ForeignKey(CustomUser, on_delete=models.CASCADE)
+    session = models.ForeignKey(QuizSession, on_delete=models.CASCADE)
+    awarded_attempt = models.OneToOneField(
+        QuizSubmission, on_delete=models.CASCADE, related_name='hex_redraw_coupon',
+    )
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    consumed_attempt = models.ForeignKey(
+        QuizSubmission, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='used_hex_coupons',
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'session'], name='info_hex_coupon_once_per_session'),
+        ]
+        indexes = [models.Index(fields=['user', 'consumed_at'], name='info_hex_coupon_available')]
+
+
+class HexEvent(models.Model):
+    """海克斯调用审计：抽卡、查询、揭示、改卷、刷新。
+
+    存在的意义是限次与防刷（例如明灯同一题最多 3 次），也用于老师端统计每张卡的实际抽中次数。
+    """
+
+    ACTION_DRAW = 'draw'
+    ACTION_REDRAW = 'redraw'
+    ACTION_PEEK = 'peek'
+    ACTION_REVEAL = 'reveal'
+    ACTION_RESHAPE = 'reshape'
+    ACTION_USE = 'use'
+    ACTION_CHOICES = [
+        (ACTION_DRAW, '抽卡'),
+        (ACTION_REDRAW, '积分刷新'),
+        (ACTION_PEEK, '查询结论'),
+        (ACTION_REVEAL, '揭示答案'),
+        (ACTION_RESHAPE, '改写试卷'),
+        (ACTION_USE, '使用效果'),
+    ]
+
+    attempt   = models.ForeignKey(
+        QuizSubmission, on_delete=models.CASCADE, related_name='hex_events',
+    )
+    card      = models.CharField('海克斯卡', max_length=40, blank=True, default='')
+    action    = models.CharField('动作', max_length=20, choices=ACTION_CHOICES)
+    payload   = models.JSONField('参数', default=dict, blank=True)
+    created_at = models.DateTimeField('时间', auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-id']
+        verbose_name = '海克斯事件'
+        verbose_name_plural = '海克斯事件'
+        indexes = [
+            models.Index(fields=['attempt', 'action'], name='info_hex_attempt_action'),
+            models.Index(fields=['card'], name='info_hex_card'),
+        ]
+
+    def __str__(self):
+        return f"{self.attempt_id} · {self.card or '-'} · {self.action}"

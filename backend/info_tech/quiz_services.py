@@ -63,27 +63,114 @@ def _remaining_seconds(attempt, now=None):
     return max(0, int((attempt.deadline_at - now).total_seconds()))
 
 
+def _answer_error(position, message):
+    return QuizServiceError(
+        'invalid_answers', f'第 {position} 题{message}', 400, position=position,
+    )
+
+
+def _normalize_operation_answer(item, raw_answer, position):
+    """按 kind 校验操作题答案结构。
+
+    只做结构校验，不判对错：非法 id 一律 400 报出题号，不静默丢弃——
+    静默丢弃的后果是学生明明连了线却按"未作答"判 0 分。
+    """
+    kind = item.get('kind')
+    if kind == 'single_choice':
+        answer = str(raw_answer).strip().upper()
+        if answer not in (item.get('options') or {}):
+            raise _answer_error(position, '的答案不是本题选项')
+        return answer
+
+    if kind in ('match', 'choice_match'):
+        if not isinstance(raw_answer, dict):
+            raise _answer_error(position, '的答案必须是「题目 → 选项」的映射')
+        if kind == 'match':
+            left_ids = {row['id'] for row in item.get('left') or []}
+            right_ids = {row['id'] for row in item.get('right') or []}
+        else:
+            left_ids = {group['id'] for group in item.get('groups') or []}
+            right_ids = {
+                option['id']
+                for group in item.get('groups') or []
+                for option in group.get('options') or []
+            }
+        cleaned = {}
+        for key, value in raw_answer.items():
+            key, value = str(key), str(value)
+            if key not in left_ids:
+                raise _answer_error(position, '的答案包含不存在的题目编号')
+            if value not in right_ids:
+                raise _answer_error(position, '的答案包含不存在的选项编号')
+            cleaned[key] = value
+        if kind == 'match' and len(set(cleaned.values())) != len(cleaned):
+            # 左项是唯一键、配对数 = 右项数，同一个右项被连两次必然有一项没连
+            raise _answer_error(position, '的连线有重复的右项')
+        return cleaned
+
+    if kind == 'order':
+        if not isinstance(raw_answer, list):
+            raise _answer_error(position, '的排序答案必须是数组')
+        step_ids = {row['id'] for row in item.get('steps') or []}
+        picked = [str(value) for value in raw_answer]
+        if any(value not in step_ids for value in picked):
+            raise _answer_error(position, '的排序答案包含不存在的步骤编号')
+        if len(set(picked)) != len(picked):
+            raise _answer_error(position, '的排序答案有重复步骤')
+        return picked
+
+    raise _answer_error(position, '的题型不支持')
+
+
 def _normalize_answers(attempt, answers):
     if not isinstance(answers, dict):
         raise QuizServiceError('invalid_answers', '答案格式不正确', 400)
     snapshot_items = (attempt.snapshot_json or {}).get('questions', [])
-    valid_ids = {item['item_id'] for item in snapshot_items}
+    by_id = {item['item_id']: item for item in snapshot_items}
     normalized = {}
     for raw_item_id, raw_answer in answers.items():
         item_id = str(raw_item_id)
-        if item_id not in valid_ids:
+        if item_id not in by_id:
             raise QuizServiceError('unknown_quiz_item', '答案包含不属于本次试卷的题目', 400)
-        if raw_answer in (None, ''):
+        if raw_answer in (None, '', [], {}):
             continue
-        answer = str(raw_answer).upper()
-        if answer not in ('A', 'B', 'C', 'D'):
-            raise QuizServiceError('invalid_option', '答案选项必须为 A、B、C 或 D', 400)
-        normalized[item_id] = answer
+        item = by_id[item_id]
+        kind = item.get('kind', 'choice')
+        position = item.get('position', 0)
+        if kind == 'choice':
+            answer = str(raw_answer).upper()
+            if answer not in ('A', 'B', 'C', 'D'):
+                raise _answer_error(position, '的答案选项必须为 A、B、C 或 D')
+            normalized[item_id] = answer
+        elif kind == 'single_choice':
+            normalized[item_id] = _normalize_operation_answer(item, raw_answer, position)
+        elif kind in ('match', 'choice_match', 'order'):
+            normalized[item_id] = _normalize_operation_answer(item, raw_answer, position)
     return normalized
+
+
+def _store_backup_answers(attempt, answers, requested):
+    if attempt.hex_card != 'double_insurance':
+        if requested:
+            raise QuizServiceError('hex_card_mismatch', '当前海克斯不能设置备选答案', 409)
+        return
+    effects = attempt.hex_effects or {}
+    if requested is None:
+        # 兼容旧客户端，主选被移除或改成备选时自动恢复该名额。
+        backups = {item_id: option for item_id, option in effects.get('backup_answers', {}).items()
+                   if answers.get(item_id) and answers[item_id] != option}
+    else:
+        backups = _normalize_answers(attempt, requested)
+        if len(backups) > 2:
+            raise QuizServiceError('hex_backup_limit', '最多给两题设置备选答案', 400)
+        if any(not answers.get(item_id) or answers[item_id] == option for item_id, option in backups.items()):
+            raise QuizServiceError('invalid_backup_answer', '请先选择主答案，备选要与主选不同', 400)
+    attempt.hex_effects = {**effects, 'backup_answers': backups}
 
 
 def attempt_student_payload(attempt, *, created=False):
     from .quiz_snapshot import student_snapshot_questions
+    from .hex_services import hex_state
 
     now = timezone.now()
     return {
@@ -101,12 +188,14 @@ def attempt_student_payload(attempt, *, created=False):
             'title': (attempt.snapshot_json or {}).get('session_title') or attempt.session.title,
             'num_questions': (attempt.snapshot_json or {}).get('question_count', 0),
             'time_limit': attempt.session.time_limit,
+            'hex_enabled': bool(attempt.session.hex_enabled),
         },
         'questions': student_snapshot_questions(attempt.snapshot_json or {}),
+        'hex': hex_state(attempt),
     }
 
 
-def _settle_locked(attempt, *, now, reason, final_answers=None, revision=None):
+def _settle_locked(attempt, *, now, reason, final_answers=None, revision=None, backup_answers=None):
     if attempt.status in SETTLED_STATUSES:
         return attempt
     if attempt.status != QuizSubmission.STATUS_IN_PROGRESS:
@@ -121,6 +210,7 @@ def _settle_locked(attempt, *, now, reason, final_answers=None, revision=None):
                 current_revision=attempt.answer_revision,
             )
         answers = _normalize_answers(attempt, final_answers)
+        _store_backup_answers(attempt, answers, backup_answers)
     else:
         answers = attempt.answers
 
@@ -128,28 +218,35 @@ def _settle_locked(attempt, *, now, reason, final_answers=None, revision=None):
     if attempt.snapshot_version != 1 or not snapshot_items:
         raise QuizServiceError('legacy_attempt_read_only', '历史作答不能重新结算', 409)
 
-    correct_count = sum(
-        1 for item in snapshot_items
-        if answers.get(item['item_id']) == item['correct_option']
-    )
-    total_count = len(snapshot_items)
-    score = round(correct_count / total_count * 100, 1) if total_count else 0.0
+    from .hex_services import settle_score
     status = (
         QuizSubmission.STATUS_SUBMITTED
         if reason == 'submitted' and not past_grace
         else QuizSubmission.STATUS_TIMED_OUT
+    )
+    correct_count, score, raw_score, applied, earned_points, max_points = settle_score(
+        attempt, snapshot_items, answers, valid_submission=use_final,
     )
     attempt.answers_json = canonical_answers(answers)
     attempt.answer_revision += 1 if use_final else 0
     attempt.status = status
     attempt.score = score
     attempt.correct_count = correct_count
-    attempt.total_count = total_count
+    attempt.total_count = len(snapshot_items)
+    attempt.points = earned_points
+    attempt.max_points = max_points
+    attempt.raw_score = raw_score if attempt.hex_card else None
     attempt.submitted_at = now
+    if applied:
+        attempt.hex_effects = {**(attempt.hex_effects or {}), **applied}
     attempt.save(update_fields=[
         'answers_json', 'answer_revision', 'status', 'score', 'correct_count',
-        'total_count', 'submitted_at', 'updated_at',
+        'total_count', 'points', 'max_points',
+        'raw_score', 'hex_effects', 'submitted_at', 'updated_at',
     ])
+    from .hex_rewards import award_prismatic_rewards, award_purple_reward
+    award_prismatic_rewards(attempt)
+    award_purple_reward(attempt, snapshot_items, answers)
     # 积分：同场小测只认最高分，破纪录才补差（2026-11-24 定稿口径）。
     from points.services import safe_settle, settle_info_quiz
     safe_settle(settle_info_quiz, attempt, settled_at=now)
@@ -161,13 +258,13 @@ def start_or_resume_attempt(user, session_id):
     User = get_user_model()
     try:
         with transaction.atomic():
-            User.objects.select_for_update().get(pk=user.pk)
             try:
                 session = QuizSession.objects.select_for_update().prefetch_related('units').get(
                     pk=session_id, archived_at__isnull=True,
                 )
             except QuizSession.DoesNotExist as exc:
                 raise QuizServiceError('quiz_not_found', '小测不存在', 404) from exc
+            User.objects.select_for_update().get(pk=user.pk)
             if session.status != QuizSession.STATUS_OPEN:
                 raise QuizServiceError('quiz_not_open', '小测当前未开放', 409)
 
@@ -241,7 +338,7 @@ def get_current_attempt(user, session_id, *, settle_expired=True):
         return attempt
 
 
-def save_answers(user, session_id, attempt_id, revision, answers):
+def save_answers(user, session_id, attempt_id, revision, answers, *, backup_answers=None):
     ensure_student(user)
     with transaction.atomic():
         attempt = QuizSubmission.objects.select_for_update().select_related('session').filter(
@@ -265,15 +362,21 @@ def save_answers(user, session_id, attempt_id, revision, answers):
                 current_revision=attempt.answer_revision,
             )
         normalized = _normalize_answers(attempt, answers)
+        _store_backup_answers(attempt, normalized, backup_answers)
         attempt.answers_json = canonical_answers(normalized)
         attempt.answer_revision += 1
-        attempt.save(update_fields=['answers_json', 'answer_revision', 'updated_at'])
+        fields = ['answers_json', 'answer_revision', 'updated_at']
+        if attempt.hex_card == 'double_insurance':
+            fields.append('hex_effects')
+        attempt.save(update_fields=fields)
         return attempt
 
 
-def submit_attempt(user, session_id, attempt_id, revision, answers):
+def submit_attempt(user, session_id, attempt_id, revision, answers, *, backup_answers=None):
     ensure_student(user)
     with transaction.atomic():
+        # 先锁场次，保证「全班同喜」先交与后交的两条路径不会互相漏查。
+        QuizSession.objects.select_for_update().filter(pk=session_id).first()
         attempt = QuizSubmission.objects.select_for_update().select_related('session').filter(
             pk=attempt_id, user=user, session_id=session_id, current_marker=True,
         ).first()
@@ -285,6 +388,7 @@ def submit_attempt(user, session_id, attempt_id, revision, answers):
             reason='submitted',
             final_answers=answers,
             revision=revision,
+            backup_answers=backup_answers,
         )
 
 

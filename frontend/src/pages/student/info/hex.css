@@ -1,0 +1,720 @@
+/* 海克斯抽卡与效果相关样式 */
+
+.hex-overlay {
+  --hex-font: "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei", "Heiti SC", system-ui, sans-serif;
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-family: var(--hex-font);
+  color: #f3f0ff;
+  background: radial-gradient(ellipse at center, #151724, #080a12 75%);
+}
+
+.hex-overlay[open] {
+  display: flex;
+  align-items: safe center;
+  justify-content: center;
+}
+
+.hex-overlay::backdrop { background: #080a12; }
+body:has(.hex-overlay[open]) { overflow: hidden; }
+.hex-overlay button { font-family: inherit; }
+
+.hex-drawing {
+  text-align: center;
+  color: #fff;
+}
+
+.hex-drawing p {
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  margin: 18px 0 0;
+  opacity: 0.82;
+}
+
+.hex-spinner {
+  width: 54px;
+  height: 54px;
+  margin: 0 auto;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.28);
+  border-top-color: #fff;
+  animation: hex-spin 0.9s linear infinite;
+}
+
+.hex-error {
+  font-size: 13px;
+  color: #c53030;
+  background: #fff5f5;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-top: 12px;
+}
+
+/* 答题页右上角的常驻卡角标 */
+.hex-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.hex-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.hex-badge-help {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 10px;
+}
+
+.hex-card-details {
+  box-sizing: border-box;
+  width: min(400px, calc(100% - 32px));
+  padding: 24px;
+  border: 0;
+  border-radius: 14px;
+  color: #26333b;
+  box-shadow: 0 18px 60px #07151b44;
+}
+.hex-card-details::backdrop { background: #11121b6e; }
+.hex-card-details-tier { padding: 3px 8px; border-radius: 99px; font-size: 12px; }
+.hex-card-details h2 { margin: 8px 0 12px; font-size: 22px; }
+.hex-card-details p { margin: 0 0 12px; font-size: 14px; line-height: 1.6; }
+.hex-card-details form { display: flex; justify-content: flex-end; margin-top: 16px; }
+
+/* 通用遮罩：黑屏、冻结、缓冲、提交阻断 */
+.hex-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 14px;
+  color: #fff;
+}
+
+.hex-veil-black { background: #000; }
+.hex-veil-frost { background: rgba(214, 240, 255, 0.82); color: #0b4a63; }
+.hex-veil-buffer { background: rgba(255, 255, 255, 0.9); color: #333; }
+
+.hex-veil-text {
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+/* 亮度遮罩不拦点击 */
+.hex-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #000;
+  pointer-events: none;
+  transition: opacity 1.2s ease;
+}
+
+/* 毒鸡汤、算术题、三段提交等弹窗 */
+.hex-popup-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 58;
+  background: rgba(10, 16, 20, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.hex-popup {
+  max-width: 360px;
+  width: 100%;
+  background: #fff;
+  border-radius: 14px;
+  padding: 20px 20px 16px;
+  border: 1px solid #e2e6ea;
+}
+
+.hex-popup h4 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.hex-popup p {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #4a5158;
+}
+
+.hex-popup input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid #d5dae0;
+  border-radius: 8px;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.hex-popup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.hex-popup-actions button {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid #d5dae0;
+  background: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.hex-popup-actions button.primary {
+  background: #11998e;
+  border-color: #11998e;
+  color: #fff;
+}
+
+/* 草稿纸与标注 */
+.hex-side {
+  margin-top: 16px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 14px 16px;
+  border: 1px solid #e6eaee;
+}
+
+.hex-side h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #555;
+}
+
+.hex-side textarea {
+  width: 100%;
+  min-height: 110px;
+  box-sizing: border-box;
+  resize: vertical;
+  border: 1px solid #e2e6ea;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.hex-tag {
+  display: inline-block;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #eef3f6;
+  color: #4b6470;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.hex-mark {
+  margin-left: 8px;
+  font-size: 12px;
+  color: #c9a227;
+}
+
+@keyframes hex-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes hex-pop {
+  from { opacity: 0; transform: translateY(18px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ── 海克斯晶体召唤 ──────────────────────────────────────── */
+.hex-stage {
+  --hex-ink: #d8e1eb;
+  --hex-light: #dce9fc;
+  --hex-surface: #202633;
+  --hex-halo: #afc9ee50;
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 540px, max(235px, 100svh - 108px));
+  display: grid;
+  grid-template-rows: auto 58px;
+  justify-items: center;
+  row-gap: 4px;
+  perspective: 1000px;
+}
+.hex-stage.is-purple {
+  --hex-ink: #f8e9ff;
+  --hex-light: #c983ff;
+  --hex-surface: #281348;
+  --hex-halo: #b058ff99;
+}
+.hex-stage.is-gold {
+  --hex-ink: #fff2d4;
+  --hex-light: #edbf72;
+  --hex-surface: #392b20;
+  --hex-halo: #e6ab4f66;
+}
+.hex-stage.is-gray {
+  --hex-ink: #e2e3e8;
+  --hex-light: #9599a6;
+  --hex-surface: #282a31;
+  --hex-halo: #8a8d942e;
+}
+
+.hex-platform {
+  position: absolute;
+  z-index: -2;
+  bottom: 60px;
+  width: 130%;
+  height: 80px;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse, var(--hex-light), transparent 20%),
+    radial-gradient(ellipse, var(--hex-halo), transparent 65%);
+  opacity: 0.68;
+  transform: rotateX(58deg);
+  box-shadow: inset 0 0 0 1px var(--hex-halo);
+  pointer-events: none;
+}
+
+.hex-back-face,
+.hex-overlay-card {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  margin: 0;
+  border: 0;
+  color: var(--hex-ink);
+  background: transparent;
+  text-align: center;
+  backface-visibility: hidden;
+}
+.hex-back-face::before,
+.hex-overlay-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--hex-art) center / contain no-repeat;
+  mask-image: radial-gradient(ellipse at center, #000 53%, transparent 73%);
+}
+.hex-card-back {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+.hex-back-face {
+  backface-visibility: visible;
+  animation: hex-turn-away var(--hex-reveal-time) linear both;
+  pointer-events: none;
+}
+.hex-overlay-card {
+  animation: hex-turn-in 720ms cubic-bezier(.17,.72,.24,1) both;
+}
+.hex-back-title {
+  position: relative;
+  align-self: end;
+  padding-bottom: 19%;
+  font-weight: 650;
+  font-size: clamp(14px, 3.5vw, 20px);
+  letter-spacing: .4em;
+  text-indent: .4em;
+  text-shadow: 0 2px 10px #000, 0 0 15px #000;
+  animation: hex-back-title-in var(--hex-reveal-time) linear both;
+}
+.hex-card-copy {
+  position: absolute;
+  bottom: 15%;
+  left: 50%;
+  width: 49%;
+  padding: 12px 5px 6px;
+  transform: translateX(-50%);
+  background: linear-gradient(transparent, #0a0912e8 25%, #0a0912ab 86%, transparent);
+  display: grid;
+  justify-items: center;
+  gap: clamp(4px, 1.1vw, 8px);
+  text-wrap: pretty;
+  text-shadow: 0 2px 6px #000;
+}
+.hex-rarity {
+  font-size: 12px;
+  letter-spacing: .12em;
+  color: var(--hex-ink);
+  border: 1px solid var(--hex-halo);
+  border-radius: 99px;
+  padding: 4px 10px;
+}
+.hex-card-name {
+  margin: 0;
+  font-size: clamp(18px, 4.7vw, 32px);
+  font-weight: 800;
+  letter-spacing: .035em;
+  line-height: 1.15;
+  text-shadow: 0 0 18px var(--hex-halo);
+}
+.hex-card-effect {
+  margin: 0;
+  font-size: clamp(11px, 2.6vw, 14px);
+  font-weight: 450;
+  line-height: 1.4;
+}
+.hex-skip-hint {
+  position: relative;
+  margin: 0;
+  align-self: center;
+  color: #e0e4eb;
+  font-size: 13px;
+}
+.hex-actions {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  align-self: start;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  animation: hex-controls-in 280ms ease 420ms both;
+}
+.hex-stage .hex-accept,
+.hex-stage .hex-redraw {
+  width: auto;
+  margin: 0;
+  padding: 8px 11px;
+  min-height: 40px;
+  border: 1px solid var(--hex-light);
+  border-radius: 6px;
+  color: var(--hex-ink);
+  background: var(--hex-surface);
+  font-size: 13px;
+  cursor: pointer;
+}
+.hex-points-balance {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--hex-ink);
+  font-size: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.hex-stage .hex-accept {
+  box-shadow: 0 0 16px var(--hex-halo);
+  font-weight: 700;
+}
+.hex-stage .hex-redraw:disabled,
+.hex-stage .hex-accept:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.hex-accept:focus-visible,
+.hex-redraw:focus-visible,
+.hex-card-back:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 4px;
+}
+
+.hex-energy {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 76px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.hex-orbit {
+  position: absolute;
+  width: min(140%, calc(100vw - 16px));
+  height: 37%;
+  border: 1px solid var(--hex-light);
+  border-left-color: transparent;
+  border-bottom-color: transparent;
+  border-radius: 50%;
+  box-shadow: 0 -4px 14px var(--hex-halo);
+  --tilt: -23deg;
+  animation: hex-orbit-charge var(--hex-reveal-time) ease-in-out both;
+}
+.hex-orbit-cross { --tilt: 25deg; }
+.hex-energy i {
+  position: absolute;
+  width: 7px;
+  height: 11px;
+  background: var(--hex-light);
+  clip-path: polygon(50% 0%, 100% 60%, 50% 100%, 0 60%);
+  animation: hex-spark-in 2050ms ease-in var(--delay) both;
+}
+.hex-stage.is-revealed .hex-orbit {
+  animation: hex-orbit-release 680ms ease-out both;
+}
+.hex-stage.is-revealed .hex-energy i {
+  animation: hex-spark-out 850ms cubic-bezier(.12,.66,.2,1) var(--delay) both;
+}
+.hex-stage.is-gold .hex-orbit-cross,
+.hex-stage.is-gold .hex-energy i:nth-of-type(even),
+.hex-stage.is-gray .hex-energy i,
+.hex-stage.is-gray .hex-orbit-cross { display: none; }
+.hex-stage.is-gray .hex-orbit { animation-duration: 350ms; opacity: .3; }
+.hex-stage.is-instant .hex-overlay-card,
+.hex-stage.is-instant .hex-actions { animation: none; }
+
+@keyframes hex-turn-away {
+  0% { transform: translateY(20px) rotateY(0deg) scale(.86); opacity: 0; }
+  9% { transform: translateY(0) rotateY(60deg) scale(.96); opacity: 1; }
+  49% {
+    transform: translateY(-8px) rotateY(660deg) scale(1.02);
+    animation-timing-function: cubic-bezier(.12,.72,.24,1);
+  }
+  76%, 89% { transform: translateY(-10px) rotateY(720deg) scale(1.04); }
+  100% { transform: translateY(-6px) rotateY(810deg); }
+}
+@keyframes hex-back-title-in {
+  0%, 65% { opacity: 0; }
+  76%, 91% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes hex-turn-in {
+  0% { transform: translateY(-6px) rotateY(-90deg); }
+  75% { transform: rotateY(5deg) scale(1.02); }
+  100% { transform: rotateY(0); }
+}
+@keyframes hex-orbit-charge {
+  0% { transform: rotate(var(--tilt)) scale(1.25); opacity: 0; }
+  45% { opacity: .7; }
+  100% { transform: rotate(var(--tilt)) scale(.62); opacity: .35; }
+}
+@keyframes hex-orbit-release {
+  from { transform: rotate(var(--tilt)) scale(.6); opacity: 1; }
+  to { transform: rotate(var(--tilt)) scale(1.22); opacity: 0; }
+}
+@keyframes hex-spark-in {
+  from { transform: rotate(var(--angle)) translateX(clamp(95px, 42vw, 245px)); opacity: 0; }
+  35% { opacity: .8; }
+  to { transform: rotate(var(--angle)) translateX(54px); opacity: 0; }
+}
+@keyframes hex-spark-out {
+  from { transform: rotate(var(--angle)) translateX(75px); opacity: 1; }
+  to { transform: rotate(var(--angle)) translateX(clamp(110px, 44vw, 260px)); opacity: 0; }
+}
+@keyframes hex-controls-in {
+  from { transform: translateY(7px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hex-back-face, .hex-back-title, .hex-overlay-card, .hex-actions, .hex-orbit, .hex-energy i {
+    animation: none !important;
+  }
+  .hex-energy { display: none; }
+}
+
+/* 彩色大奖。所有虹光图层在翻开正面时才挂载。 */
+.hex-stage.is-prismatic {
+  --hex-ink: #fff6ff;
+  --hex-light: #e5c8ff;
+  --hex-surface: #291b49;
+  --hex-halo: #cc65f595;
+  width: min(100%, 540px, max(230px, 100svh - 178px));
+  grid-template-rows: auto auto minmax(58px, auto);
+}
+
+.hex-jackpot-message {
+  position: relative;
+  z-index: 2;
+  margin: 0;
+  color: #fff;
+  font-size: clamp(15px, 3.1vw, 27px);
+  line-height: 1.38;
+  font-weight: 800;
+  text-align: center;
+  text-wrap: balance;
+  text-shadow: 0 0 20px #a76ff2, 0 2px 8px #080510;
+  animation: hex-controls-in 350ms ease-out 470ms both;
+}
+
+.hex-jackpot-message strong {
+  display: inline-block;
+  color: #fff6bd;
+  font-size: 1.35em;
+  text-shadow: 0 0 16px #ffae66, 0 0 28px #ef70fa;
+}
+
+.hex-stage.is-prismatic .hex-actions {
+  animation-delay: 900ms;
+}
+.hex-stage.is-prismatic .hex-accept {
+  background: linear-gradient(105deg, #433077, #5c2782 60%, #382666);
+  box-shadow: 0 0 22px #a859efaa, inset 0 0 10px #e5bdf870;
+}
+
+.hex-prism-burst {
+  position: absolute;
+  z-index: -1;
+  inset: 4% 0 64px;
+  display: grid;
+  place-items: center;
+  container-type: inline-size;
+  pointer-events: none;
+}
+
+.hex-prism-beam,
+.hex-prism-rays,
+.hex-prism-wave,
+.hex-prism-burst i {
+  position: absolute;
+}
+
+.hex-prism-beam {
+  width: min(155%, 105vw);
+  height: 11px;
+  background: linear-gradient(90deg, transparent, #a7b8ff 30%, #fff 50%, #ffdffc 70%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 0 24px #e7b9ff;
+  animation: hex-prism-beam 390ms ease-out both;
+}
+.hex-prism-rays {
+  width: min(230%, 155vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -22deg, transparent 0deg 28deg, #fc78ab 29deg, transparent 52deg 78deg,
+    #f9db6c 82deg, transparent 105deg 128deg, #74f3d6 132deg,
+    transparent 156deg 186deg, #6c9eff 191deg, transparent 217deg 249deg,
+    #cc8aff 253deg, transparent 276deg 314deg, #ff85d2 319deg, transparent 342deg
+  );
+  mask-image: radial-gradient(circle, #000 5%, #000 19%, transparent 62%);
+  animation: hex-prism-rays 1150ms cubic-bezier(.13,.76,.22,1) both;
+}
+
+.hex-prism-wave {
+  width: min(137%, 108vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(#ff90b7, #ffe791, #99f3bc, #65d9ff, #a692ff, #ff90b7);
+  mask-image: radial-gradient(circle, transparent 51%, #000 59%, transparent 68%);
+  animation: hex-prism-wave 980ms cubic-bezier(.14,.62,.24,1) both;
+}
+.hex-prism-wave-echo { animation-delay: 145ms; }
+
+.hex-prism-burst i {
+  width: var(--shard-size);
+  aspect-ratio: .63;
+  background: linear-gradient(145deg, #fff, hsl(var(--hue) 100% 72%) 38%, hsl(var(--hue) 85% 40%) 65%, #dbf4ff);
+  clip-path: polygon(48% 0%, 100% 61%, 66% 100%, 0 58%);
+  animation: hex-prism-shard 970ms cubic-bezier(.11,.58,.24,1) var(--delay) both;
+}
+
+@keyframes hex-prism-beam {
+  0% { transform: rotate(-14deg) scaleX(.08); opacity: .15; }
+  35% { transform: rotate(-14deg) scaleX(1); opacity: .85; }
+  100% { transform: rotate(-14deg) scaleX(1.2) scaleY(.06); opacity: 0; }
+}
+@keyframes hex-prism-rays {
+  0% { transform: rotate(-14deg) scale(.25); opacity: 0; }
+  19% { opacity: .95; }
+  100% { transform: rotate(4deg) scale(1.08); opacity: 0; }
+}
+@keyframes hex-prism-wave {
+  0% { transform: scale(.24); opacity: 0; }
+  18% { opacity: .9; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+@keyframes hex-prism-shard {
+  0% { transform: rotate(var(--angle)) translateX(12cqw) rotate(0deg) scale(.2); opacity: 0; }
+  16% { opacity: 1; }
+  100% { transform: rotate(var(--angle)) translateX(var(--distance)) rotate(105deg) scale(.65); opacity: 0; }
+}
+
+.hex-stage.is-instant .hex-jackpot-message { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hex-prism-burst { display: none; }
+  .hex-jackpot-message { animation: none; }
+}
+
+.hex-quiz-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border: 1px solid #dfc9f2;
+  border-radius: 10px;
+  background: #f8f2ff;
+  color: #543778;
+  font-size: 13px;
+}
+.hex-quiz-actions p { margin: 0; }
+.hex-quiz-actions div { display: flex; flex-wrap: wrap; gap: 6px; }
+.hex-quiz-actions button {
+  padding: 5px 10px;
+  border: 1px solid #dac5ef;
+  border-radius: 6px;
+  background: white;
+  color: #60378b;
+  font: inherit;
+  cursor: pointer;
+}
+.hex-quiz-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.hex-option-label {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #efe5fa;
+  color: #5b3a7c;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.hex-quiz-marker {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #6e439a;
+  color: white;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.hex-quiz-info {
+  margin: 0 0 16px;
+  color: #60378b;
+  font-size: 13px;
+}

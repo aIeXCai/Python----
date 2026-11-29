@@ -2,6 +2,20 @@ import { useState, useEffect, useMemo } from 'react'
 import { ClipboardList, Plus, Edit2, Trash2, Play, X, ChevronDown, Filter } from 'lucide-react'
 import { apiUrl } from '../../../api/config.js'
 import { GRADES } from '../../../constants/grades.js'
+import { plainQuestionPreview } from '../../../utils/questionText.js'
+import {
+  CHOICE_POINTS_DEFAULT,
+  allocatePoints,
+  formatPoints,
+} from '../../../utils/points.js'
+
+const OPERATION_KIND = {
+  single_choice: { label: '单选', color: '#8b5cf6' },
+  match: { label: '连线', color: '#667eea' },
+  choice_match: { label: '匹配', color: '#11998e' },
+  order: { label: '排序', color: '#d97706' },
+}
+
 
 export default function Tab2Sessions({
   sessions, sLoading,
@@ -198,7 +212,24 @@ export default function Tab2Sessions({
                         </span>
                       </td>
                       <td style={{ padding: '10px 14px', color: '#666' }}>{s.time_limit}分钟</td>
-                      <td style={{ padding: '10px 14px', color: '#666' }}>{s.num_questions}题</td>
+                      <td style={{ padding: '10px 14px', color: '#666' }}>
+                        <span title={`选择题 ${s.num_questions} 道 · 操作题 ${s.operation_question_count || 0} 道`}>
+                          {s.total_question_count ?? s.num_questions}题
+                          {(s.operation_question_count || 0) > 0 && (
+                            <span style={{ marginLeft: 4, fontSize: 11, color: '#667eea' }}>
+                              (操作{s.operation_question_count})
+                            </span>
+                          )}
+                        </span>
+                        {Number.isFinite(s.paper_points) && s.paper_points > 0 && (
+                          <div
+                            style={{ marginTop: 2, fontSize: 11, color: '#8a90a0' }}
+                            title={`选择题 ${s.choice_points || 0} 分 + 操作题 ${s.operation_points || 0} 分`}
+                          >
+                            卷面 {formatPoints(s.paper_points)} 分
+                          </div>
+                        )}
+                      </td>
                       <td style={{ padding: '10px 14px' }}>
                         <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, background: status.bg, color: status.color }}>
                           {status.label}
@@ -277,6 +308,138 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
   const [modalUnits, setModalUnits] = useState([])  // 自主管理，不依赖父组件
   const [availableClasses, setAvailableClasses] = useState([])
   const [classDropdownOpen, setClassDropdownOpen] = useState(false)
+  const [hexOpen, setHexOpen] = useState(false)
+  const [hexCatalog, setHexCatalog] = useState([])
+  const [opQuestions, setOpQuestions] = useState([])
+  const [opLoading, setOpLoading] = useState(false)
+  const [opOpen, setOpOpen] = useState(true)
+
+  const selectedOperations = useMemo(
+    () => sForm.operation_questions || [],
+    [sForm.operation_questions],
+  )
+  const hasOperations = selectedOperations.length > 0
+  const operationScore = useMemo(
+    () => opQuestions
+      .filter(question => selectedOperations.includes(question.id))
+      .reduce((sum, question) => sum + (question.score || 0), 0),
+    [opQuestions, selectedOperations],
+  )
+
+  // ── 分块卷面分（与后端 quiz_snapshot 同口径）──
+  const choiceQuestionCount = Number(sForm.question_count) || 0
+  const choicePointsSetting = Number(sForm.choice_points) || 0
+  const operationPointsSetting = Number(sForm.operation_points) || 0
+  const selectedOperationRows = useMemo(
+    () => opQuestions.filter(question => selectedOperations.includes(question.id)),
+    [opQuestions, selectedOperations],
+  )
+  const choicePointsValue = choiceQuestionCount
+    ? (choicePointsSetting > 0 ? choicePointsSetting : choiceQuestionCount * CHOICE_POINTS_DEFAULT)
+    : 0
+  const operationPointsValue = hasOperations
+    ? (operationPointsSetting > 0 ? operationPointsSetting : operationScore)
+    : 0
+  const paperPoints = formatPoints(choicePointsValue + operationPointsValue)
+  const choicePointEach = choiceQuestionCount
+    ? formatPoints(choicePointsValue / choiceQuestionCount)
+    : 0
+  // 每道操作题的卷面分：设了操作题总分就按题库分值等比缩放，否则用题库原分
+  const operationPointsById = useMemo(() => {
+    if (!selectedOperationRows.length) return {}
+    const weights = selectedOperationRows.map(question => question.score || 0)
+    const allocated = operationPointsSetting > 0
+      ? allocatePoints(weights, operationPointsSetting)
+      : weights.map(weight => formatPoints(weight))
+    return Object.fromEntries(
+      selectedOperationRows.map((question, index) => [question.id, allocated[index]]),
+    )
+  }, [selectedOperationRows, operationPointsSetting])
+
+  // 按场景分组：同一场景的小题整包出现在一行，方便一次带进整场考试
+  const operationGroups = useMemo(() => {
+    const groups = new Map()
+    opQuestions.forEach(question => {
+      const key = question.scenario ? `s-${question.scenario}` : `u-${question.unit_name || '未分类'}`
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          scenarioId: question.scenario || null,
+          name: question.scenario ? (question.scenario_name || '未命名场景') : (question.unit_name || '未分类'),
+          isScenario: Boolean(question.scenario),
+          questions: [],
+        })
+      }
+      groups.get(key).questions.push(question)
+    })
+    // 场景排前面，散题垫底
+    return [...groups.values()].sort((a, b) => Number(b.isScenario) - Number(a.isScenario))
+  }, [opQuestions])
+
+  const toggleOperationGroup = (group) => {
+    const ids = group.questions.map(question => question.id)
+    const current = sForm.operation_questions || []
+    const allSelected = ids.every(id => current.includes(id))
+    const next = allSelected
+      ? current.filter(id => !ids.includes(id))
+      : [...new Set([...current, ...ids])]
+    setSForm(prev => ({
+      ...prev,
+      operation_questions: next,
+      hex_enabled: next.length ? false : prev.hex_enabled,
+    }))
+  }
+  const totalCount = (Number(sForm.question_count) || 0) + selectedOperations.length
+
+  const toggleOperation = (id) => {
+    const current = sForm.operation_questions || []
+    const next = current.includes(id) ? current.filter(value => value !== id) : [...current, id]
+    setSForm(prev => ({
+      ...prev,
+      operation_questions: next,
+      // 含操作题的场次强制关海克斯（契约 4.3）
+      hex_enabled: next.length ? false : prev.hex_enabled,
+    }))
+  }
+
+  // 含操作题时必须关掉海克斯（后端也会兜底写成 False）
+  const hexEnabled = !hasOperations && sForm.hex_enabled !== false
+  const goldRate = Number.isFinite(sForm.hex_gold_rate) ? sForm.hex_gold_rate : 33
+  const purpleRate = Number.isFinite(sForm.hex_purple_rate) ? sForm.hex_purple_rate : 17
+  const grayRate = Math.max(0, 99 - goldRate - purpleRate)
+  const disabledCards = sForm.hex_disabled_cards || []
+
+  const patchHex = (patch) => setSForm(prev => ({ ...prev, ...patch }))
+  const toggleCard = (cardId) => {
+    const next = disabledCards.includes(cardId)
+      ? disabledCards.filter(id => id !== cardId)
+      : [...disabledCards, cardId]
+    patchHex({ hex_disabled_cards: next })
+  }
+
+  useEffect(() => {
+    if (!sModal.open) return
+    const token = localStorage.getItem('token') || ''
+    fetch(apiUrl('/admin/info/hex/cards/'), { headers: { Authorization: `Token ${token}` } })
+      .then(r => r.json())
+      .then(data => setHexCatalog(Array.isArray(data?.cards) ? data.cards : []))
+      .catch(() => setHexCatalog([]))
+  }, [sModal.open])
+
+  // 年级变化时重新加载该年级的操作题（组卷时可勾选）
+  useEffect(() => {
+    if (!sModal.open) return
+    const grade = sForm.grade || unitGradeFilter || '七年级'
+    const token = localStorage.getItem('token') || ''
+    setOpLoading(true)
+    fetch(apiUrl(`/admin/info/operation-questions/?grade=${encodeURIComponent(grade)}`), {
+      headers: { 'Authorization': `Token ${token}` },
+    })
+      .then(r => r.json())
+      .then(data => setOpQuestions(Array.isArray(data) ? data : []))
+      .catch(() => setOpQuestions([]))
+      .finally(() => setOpLoading(false))
+  }, [sModal.open, sForm.grade, unitGradeFilter])
 
   // 年级变化时重新加载该年级的单元
   useEffect(() => {
@@ -438,7 +601,10 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
           {/* 关联小节（多选） */}
           <div>
             <label style={{ fontSize: 12, fontWeight: 600, color: '#666', display: 'block', marginBottom: 4 }}>
-              关联小节 <span style={{ color: '#dc3545' }}>*</span>
+              关联小节{' '}
+              {(Number(sForm.question_count) || 0) > 0
+                ? <span style={{ color: '#dc3545' }}>*</span>
+                : <span style={{ color: '#999', fontWeight: 400 }}>（抽选择题时必选）</span>}
             </label>
             {modalUnits.length === 0 ? (
               <div style={{ fontSize: 12, color: '#888', padding: '4px 0' }}>加载中...</div>
@@ -475,14 +641,302 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
 
           <div>
             <label style={{ fontSize: 12, fontWeight: 600, color: '#666', display: 'block', marginBottom: 4 }}>抽题数量</label>
-            <input type="number" value={sForm.question_count} onChange={e => setSForm(p => ({ ...p, question_count: parseInt(e.target.value) || 5 }))}
-              min={1} max={50} style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1.5px solid #ddd', fontSize: 13, boxSizing: 'border-box' }} />
+            <input type="number" value={sForm.question_count}
+              onChange={e => setSForm(p => ({ ...p, question_count: Math.max(0, parseInt(e.target.value, 10) || 0) }))}
+              min={0} max={50} style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1.5px solid #ddd', fontSize: 13, boxSizing: 'border-box' }} />
+            <div style={{ marginTop: 4, fontSize: 11, color: '#888' }}>
+              从所选小节随机抽，0 表示这场只考操作题
+            </div>
+          </div>
+
+          {/* 分块分值：选择题 / 操作题各自设总分，块内按比例分配 */}
+          <div style={{ border: '1.5px solid #e6e8ef', borderRadius: 10, padding: '10px 12px', background: '#fafbff' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#445' }}>
+                分值设置
+                <span style={{ fontSize: 11, fontWeight: 400, color: '#8a90a0', marginLeft: 8 }}>
+                  选择题与操作题分开给分
+                </span>
+              </span>
+              <span style={{ fontSize: 12, fontWeight: 700, color: paperPoints ? '#667eea' : '#9aa0aa' }}>
+                卷面 {paperPoints} 分
+              </span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: '#666', display: 'block', marginBottom: 4 }}>
+                  选择题总分
+                </label>
+                <input
+                  type="number" min={0} max={1000} step="0.5"
+                  aria-label="选择题总分"
+                  value={sForm.choice_points ?? 0}
+                  disabled={!choiceQuestionCount}
+                  onChange={e => setSForm(p => ({ ...p, choice_points: Math.max(0, Number(e.target.value) || 0) }))}
+                  style={{
+                    width: '100%', padding: '8px 10px', borderRadius: 8, fontSize: 13, boxSizing: 'border-box',
+                    border: '1.5px solid #ddd',
+                    background: choiceQuestionCount ? 'white' : '#f4f5f8',
+                    color: choiceQuestionCount ? '#333' : '#999',
+                  }}
+                />
+                <div style={{ marginTop: 4, fontSize: 11, color: '#8a90a0' }}>
+                  {choiceQuestionCount
+                    ? `${choiceQuestionCount} 题，每题 ${choicePointEach} 分`
+                    : '本场没有选择题'}
+                </div>
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: '#666', display: 'block', marginBottom: 4 }}>
+                  操作题总分
+                </label>
+                <input
+                  type="number" min={0} max={1000} step="0.5"
+                  aria-label="操作题总分"
+                  value={sForm.operation_points ?? 0}
+                  disabled={!hasOperations}
+                  onChange={e => setSForm(p => ({ ...p, operation_points: Math.max(0, Number(e.target.value) || 0) }))}
+                  style={{
+                    width: '100%', padding: '8px 10px', borderRadius: 8, fontSize: 13, boxSizing: 'border-box',
+                    border: '1.5px solid #ddd',
+                    background: hasOperations ? 'white' : '#f4f5f8',
+                    color: hasOperations ? '#333' : '#999',
+                  }}
+                />
+                <div style={{ marginTop: 4, fontSize: 11, color: '#8a90a0' }}>
+                  {hasOperations
+                    ? `${selectedOperations.length} 道，按题库分值比例分配`
+                    : '本场没有操作题'}
+                </div>
+              </div>
+            </div>
+            <div style={{ marginTop: 6, fontSize: 11, color: '#8a90a0', lineHeight: 1.6 }}>
+              填 0 表示按题库分值直接累加（选择题每题 2 分）。设了总分后，块内按题库分值比例自动分配，
+              改总分时小题分数会跟着变；操作题内部再按小项（连线每对、匹配每空、排序每位）给分。
+            </div>
+          </div>
+
+          {/* 操作题（可多选，与选择题任意组合） */}
+          <div style={{ border: '1.5px solid #e6e8ef', borderRadius: 10, padding: '10px 12px', background: '#fafbff' }}>
+            <button
+              type="button"
+              onClick={() => setOpOpen(open => !open)}
+              style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 13, fontWeight: 700, color: '#445' }}
+            >
+              <span>
+                操作题
+                <span style={{ fontSize: 11, fontWeight: 400, color: '#8a90a0', marginLeft: 8 }}>
+                  按场景整包选入，也可单题勾选
+                </span>
+              </span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: hasOperations ? '#667eea' : '#9aa0aa' }}>
+                  已选 {selectedOperations.length} 道{hasOperations ? ` · ${formatPoints(operationPointsValue)} 分` : ''}
+                </span>
+                <ChevronDown size={16} style={{ transform: opOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
+              </span>
+            </button>
+
+            {opOpen && (
+              <div style={{ marginTop: 10 }}>
+                {opLoading ? (
+                  <div style={{ fontSize: 12, color: '#888' }}>加载中...</div>
+                ) : opQuestions.length === 0 ? (
+                  <div style={{ fontSize: 12, color: '#888' }}>
+                    该年级还没有操作题，可到「操作题库」新建或导入后再来组卷
+                  </div>
+                ) : (
+                  <div style={{ maxHeight: 240, overflowY: 'auto', border: '1.5px solid #ddd', borderRadius: 8, padding: '8px 10px', background: 'white', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {operationGroups.map(group => {
+                      const ids = group.questions.map(question => question.id)
+                      const picked = ids.filter(id => selectedOperations.includes(id)).length
+                      const allPicked = picked === ids.length
+                      const groupScore = group.questions.reduce((sum, question) => sum + (question.score || 0), 0)
+                      // 整组选中时显示等比分配后的卷面分，否则显示题库原始分
+                      const groupPoints = allPicked
+                        ? ids.reduce((sum, id) => sum + (operationPointsById[id] ?? 0), 0)
+                        : groupScore
+                      return (
+                        <div
+                          key={group.key}
+                          style={group.isScenario
+                            ? { border: '1px solid #e3e7f5', borderRadius: 8, padding: '6px 8px', background: '#f7f9ff' }
+                            : undefined}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                            {group.isScenario && (
+                              <span style={{ fontSize: 9, fontWeight: 700, color: '#667eea', background: '#667eea18', borderRadius: 4, padding: '1px 4px' }}>
+                                场景
+                              </span>
+                            )}
+                            <span style={{ fontSize: 11, fontWeight: 700, color: '#445' }}>{group.name}</span>
+                            <span style={{ fontSize: 10, color: '#8a90a0' }}>{ids.length} 题 · {formatPoints(groupPoints)} 分</span>
+                            {picked > 0 && (
+                              <span style={{ fontSize: 10, color: '#667eea' }}>已选 {picked}/{ids.length}</span>
+                            )}
+                            {group.isScenario && (
+                              <button
+                                type="button"
+                                onClick={() => toggleOperationGroup(group)}
+                                style={{
+                                  marginLeft: 'auto', padding: '2px 8px', borderRadius: 6, cursor: 'pointer',
+                                  fontSize: 10, fontWeight: 700,
+                                  border: `1px solid ${allPicked ? '#ddd' : '#667eea'}`,
+                                  background: allPicked ? 'white' : '#667eea',
+                                  color: allPicked ? '#888' : 'white',
+                                }}
+                              >
+                                {allPicked ? '取消整场' : '选入整场'}
+                              </button>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            {group.questions.map(question => {
+                              const meta = OPERATION_KIND[question.kind] || { label: '操作', color: '#888' }
+                              return (
+                                <label key={question.id} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 12 }}>
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`操作题 ${question.id}`}
+                                    checked={selectedOperations.includes(question.id)}
+                                    onChange={() => toggleOperation(question.id)}
+                                    style={{ accentColor: '#667eea', flexShrink: 0 }}
+                                  />
+                                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#333' }} title={plainQuestionPreview(question.text)}>
+                                    {plainQuestionPreview(question.text)}
+                                  </span>
+                                  <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 700, color: meta.color }}>{meta.label}</span>
+                                  <span
+                                    style={{
+                                      flexShrink: 0, fontSize: 11,
+                                      color: operationPointsById[question.id] !== undefined ? '#667eea' : '#888',
+                                      fontWeight: operationPointsById[question.id] !== undefined ? 700 : 400,
+                                    }}
+                                    title={operationPointsSetting > 0 ? '按操作题总分等比分配后的卷面分' : '题库分值'}
+                                  >
+                                    {operationPointsById[question.id] ?? question.score}分
+                                  </span>
+                                </label>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+                {hasOperations && (
+                  <div style={{ marginTop: 8, padding: '7px 10px', borderRadius: 8, background: '#fff8e6', color: '#8a5b00', fontSize: 11, lineHeight: 1.6 }}>
+                    含操作题的小测会强制关闭海克斯抽卡，且学生作答界面正在开发（M3），现在只能保存为未发布。
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div style={{ border: '1.5px solid #e6e8ef', borderRadius: 10, padding: '10px 12px', background: '#fafbff' }}>
+            <button
+              type="button"
+              onClick={() => setHexOpen(open => !open)}
+              style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 13, fontWeight: 700, color: '#445' }}
+            >
+              <span>
+                海克斯抽卡
+                <span style={{ fontSize: 11, fontWeight: 400, color: '#8a90a0', marginLeft: 8 }}>
+                  学生开始作答前抽 1 张，全场生效
+                </span>
+              </span>
+              <ChevronDown size={16} style={{ transform: hexOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
+            </button>
+
+            {hexOpen && (
+              <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: hasOperations ? 'not-allowed' : 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={hexEnabled}
+                    disabled={hasOperations}
+                    onChange={e => patchHex({ hex_enabled: e.target.checked })}
+                    style={{ accentColor: '#667eea' }}
+                  />
+                  启用海克斯
+                  {hasOperations && <span style={{ fontSize: 11, color: '#b45309' }}>含操作题，已自动关闭</span>}
+                  {!hasOperations && !hexEnabled && <span style={{ fontSize: 11, color: '#999' }}>关闭后学生按普通小测作答</span>}
+                </label>
+
+                <p style={{ fontSize: 12, color: '#666', margin: 0 }}>彩色固定占 1%。本场可在下方禁用指定卡，正式测评可禁用「满分通行证」。</p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, opacity: hexEnabled ? 1 : 0.5 }}>
+                  <div>
+                    <label style={{ fontSize: 11, color: '#888', display: 'block', marginBottom: 3 }}>金色 %</label>
+                    <input
+                      type="number" min={0} max={99 - purpleRate} value={goldRate} disabled={!hexEnabled}
+                      onChange={e => {
+                        const next = Math.max(0, Math.min(99 - purpleRate, parseInt(e.target.value, 10) || 0))
+                        patchHex({ hex_gold_rate: next })
+                      }}
+                      style={{ width: '100%', padding: '6px 8px', borderRadius: 7, border: '1.5px solid #ddd', fontSize: 13, boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 11, color: '#888', display: 'block', marginBottom: 3 }}>紫色 %</label>
+                    <input
+                      type="number" min={0} max={99 - goldRate} value={purpleRate} disabled={!hexEnabled}
+                      onChange={e => {
+                        const next = Math.max(0, Math.min(99 - goldRate, parseInt(e.target.value, 10) || 0))
+                        patchHex({ hex_purple_rate: next })
+                      }}
+                      style={{ width: '100%', padding: '6px 8px', borderRadius: 7, border: '1.5px solid #ddd', fontSize: 13, boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 11, color: '#888', display: 'block', marginBottom: 3 }}>灰色 %（自动）</label>
+                    <input
+                      type="text" value={grayRate} readOnly disabled
+                      style={{ width: '100%', padding: '6px 8px', borderRadius: 7, border: '1.5px solid #eee', background: '#f4f5f8', fontSize: 13, boxSizing: 'border-box', color: '#777' }}
+                    />
+                  </div>
+                </div>
+
+                {hexCatalog.length > 0 && (
+                  <div>
+                    <div style={{ fontSize: 11, color: '#888', marginBottom: 6 }}>
+                      禁用指定卡（勾选后本场不会抽到，已禁 {disabledCards.length} 张）
+                    </div>
+                    <div style={{ maxHeight: 190, overflowY: 'auto', border: '1.5px solid #eee', borderRadius: 8, padding: '8px 10px', background: 'white', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {['prismatic', 'purple', 'gold', 'gray'].map(rarity => {
+                        const group = hexCatalog.filter(c => c.rarity === rarity)
+                        if (!group.length) return null
+                        const label = group[0].rarity_label
+                        const color = { prismatic: '#8d39a7', gold: '#b07812', purple: '#5b52c9', gray: '#6b6f78' }[rarity]
+                        return (
+                          <div key={rarity} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <div style={{ fontSize: 11, fontWeight: 700, color }}>{label} {group.length} 张</div>
+                            {group.map(card => (
+                              <label key={card.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer', color: card.implemented ? '#333' : '#9aa0aa' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={disabledCards.includes(card.id)}
+                                  onChange={() => toggleCard(card.id)}
+                                  style={{ accentColor: '#667eea' }}
+                                />
+                                {card.name}
+                                {!card.implemented && <span style={{ fontSize: 10, color: '#9aa0aa' }}>（未上线，不会抽到）</span>}
+                              </label>
+                            ))}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
             <button type="button" onClick={() => setSModal({ open: false, mode: 'create', data: null })} style={{ padding: '9px 18px', borderRadius: 8, border: '1.5px solid #ddd', background: 'white', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>取消</button>
-            <button type="submit" disabled={sSaving || !sForm.units?.length} style={{ padding: '9px 20px', borderRadius: 8, border: 'none', background: (sSaving || !sForm.units?.length) ? '#aaa' : '#667eea', color: 'white', cursor: (sSaving || !sForm.units?.length) ? 'not-allowed' : 'pointer', fontWeight: 700, fontSize: 13 }}>
-              {sSaving ? '保存中...' : '保存'}
+            <button type="submit" disabled={sSaving || totalCount < 1} style={{ padding: '9px 20px', borderRadius: 8, border: 'none', background: (sSaving || totalCount < 1) ? '#aaa' : '#667eea', color: 'white', cursor: (sSaving || totalCount < 1) ? 'not-allowed' : 'pointer', fontWeight: 700, fontSize: 13 }}>
+              {sSaving ? '保存中...' : `保存（${totalCount} 题 · ${paperPoints} 分）`}
             </button>
           </div>
         </form>

@@ -1,8 +1,31 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import Navbar from '../../../components/Navbar.jsx'
+import RichQuestionText from '../../../components/RichQuestionText.jsx'
+import ReviewGroupCard from '../../../components/ReviewGroupCard.jsx'
+import groupReviews from '../../../components/reviewGroups.js'
 import { getInfoQuizResult } from '../../../api/info.js'
 import { Loader, ArrowLeft, Award } from 'lucide-react'
+import { RARITY_META } from './hexEffects.js'
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch { /* 降级到 execCommand */ }
+  const area = document.createElement('textarea')
+  area.value = text
+  area.style.position = 'fixed'
+  area.style.opacity = '0'
+  document.body.appendChild(area)
+  area.select()
+  let ok = false
+  try { ok = document.execCommand('copy') } catch { ok = false }
+  document.body.removeChild(area)
+  return ok
+}
 
 export default function QuizResult() {
   const { sessionId } = useParams()
@@ -13,6 +36,7 @@ export default function QuizResult() {
   const [username, setUsername] = useState('')
   const [grade, setGrade] = useState('')
   const [classNum, setClassNum] = useState('')
+  const [copyTip, setCopyTip] = useState('')
 
   useEffect(() => {
     const raw = localStorage.getItem('user')
@@ -70,7 +94,14 @@ export default function QuizResult() {
     )
   }
 
-  const { quiz_title, score, total_count, correct_count, submitted_at, question_results = [], can_retry = false } = result
+  const { quiz_title, score, total_count, correct_count, submitted_at, question_results = [], can_retry = false, hex } = result
+  // 后端已把分数收敛在 0–100，这里再兜一层，防止历史脏数据把圆环画崩
+  const safeScore = Math.min(100, Math.max(0, Number(score) || 0))
+  const hexCard = hex?.card || null
+  const hexMeta = hexCard ? RARITY_META[hexCard.rarity] || RARITY_META.gray : null
+  const skipPositions = hex?.skip_positions || []
+  const quizPoints = Number(result.quiz_points) || 0
+  const reviews = result.legacy_record ? [] : (result.question_reviews || [])
 
   return (
     <div className="page-bg" style={{ '--bg-gradient': 'linear-gradient(135deg, #11998e 0%, #38ef7d 100%)' }}>
@@ -98,10 +129,10 @@ export default function QuizResult() {
                 <circle cx="60" cy="60" r="52" fill="none" stroke="#e0e0e0" strokeWidth="10" />
                 <circle
                   cx="60" cy="60" r="52" fill="none"
-                  stroke={getScoreClass(score)}
+                  stroke={getScoreClass(safeScore)}
                   strokeWidth="10"
                   strokeLinecap="round"
-                  strokeDasharray={`${(score / 100) * 327} 327`}
+                  strokeDasharray={`${(safeScore / 100) * 327} 327`}
                   transform="rotate(-90 60 60)"
                   style={{ transition: 'stroke-dasharray 1s ease' }}
                 />
@@ -114,7 +145,7 @@ export default function QuizResult() {
                 alignItems: 'center',
                 justifyContent: 'center',
               }}>
-                <span style={{ fontSize: '2rem', fontWeight: 800, color: getScoreClass(score) }}>{score}</span>
+                <span style={{ fontSize: '2rem', fontWeight: 800, color: getScoreClass(safeScore) }}>{safeScore}</span>
                 <span style={{ fontSize: '0.75rem', color: '#888' }}>分</span>
               </div>
             </div>
@@ -129,89 +160,164 @@ export default function QuizResult() {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Award size={20} color="#f6c90e" />
-                <span style={{ fontSize: '1rem' }}>总分 100 分</span>
+                <span style={{ fontSize: '1rem' }}>
+                  {Number(result.max_points) > 0
+                    ? `卷面 ${Number(result.points) || 0} / ${Number(result.max_points)} 分`
+                    : '总分 100 分'}
+                </span>
               </div>
+              {hexCard && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span
+                    style={{
+                      fontSize: 12,
+                      padding: '3px 9px',
+                      borderRadius: 999,
+                      background: hexMeta.bg,
+                      color: hexMeta.text,
+                      border: `1px solid ${hexMeta.border}`,
+                    }}
+                  >
+                    {hexMeta.label}海克斯 · {hexCard.name}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
           <div style={{
             fontSize: '1.1rem',
             fontWeight: 700,
-            color: getScoreClass(score),
+            color: getScoreClass(safeScore),
           }}>
-            {score >= 90 ? '🌟 优秀！' : score >= 70 ? '👍 良好，继续加油！' : '💪 继续努力！'}
+            {safeScore >= 90 ? '🌟 优秀！' : safeScore >= 70 ? '👍 良好，继续加油！' : '💪 继续努力！'}
           </div>
+          <div style={{ background: '#eaf8f4', color: '#12604b', borderRadius: 10, margin: '16px auto 0', padding: '10px 12px' }}>
+            <p style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>本次小测积分 +{quizPoints}</p>
+            <p style={{ margin: '4px 0 0', fontSize: 12 }}>完成小测可获得积分。同一场按最高分累计，重做提分只补差额。</p>
+          </div>
+          {hexCard && (
+            <p style={{ margin: '10px 0 0', fontSize: 12, color: '#7a828a' }}>
+              本场海克斯：{hexCard.name}；上方为最终成绩
+            </p>
+          )}
+          {hex?.full_score_awarded && (
+            <p style={{ margin: '6px 0 0', fontSize: 13, color: '#53388d' }}>
+              满分通行证已生效。本次按 100 分结算，答题统计保留实际答对题数。
+            </p>
+          )}
+          {hex?.rescued_count > 0 && (
+            <p style={{ margin: '6px 0 0', fontSize: 13, color: '#53388d' }}>
+              奇迹逆转挽救了 {hex.rescued_count} 道错题。
+            </p>
+          )}
+          {Number(hex?.bonus_points) > 0 && (
+            <p style={{ margin: '6px 0 0', fontSize: 14, fontWeight: 700, color: '#53388d' }}>
+              彩色海克斯奖励已到账：+{Number(hex.bonus_points)} 积分
+            </p>
+          )}
+          {Number(hex?.purple_bonus_points) > 0 && (
+            <p style={{ margin: '6px 0 0', fontSize: 14, fontWeight: 700, color: '#53388d' }}>
+              紫色海克斯奖励已到账：+{Number(hex.purple_bonus_points)} 积分
+            </p>
+          )}
+          {hex?.redraw_coupon_awarded && (
+            <p style={{ margin: '6px 0 0', fontSize: 14, fontWeight: 700, color: '#53388d' }}>
+              已获得一张换运券，下次积分换卡自动抵扣 50 积分。
+            </p>
+          )}
+          {hex?.protected_position != null && (
+            <p style={{ margin: '6px 0 0', fontSize: 13, color: '#53388d' }}>
+              第 {hex.protected_position} 题按答对计分，仍按整卷 {total_count} 题结算。
+            </p>
+          )}
+          {Number(hex?.score_bonus) > 0 && (
+            <p style={{ margin: '6px 0 0', fontSize: 13, color: '#53388d' }}>
+              海克斯额外加 {Number(hex.score_bonus)} 分。
+            </p>
+          )}
+          {Number(hex?.classmate_points) > 0 && (
+            <p style={{ margin: '6px 0 0', fontSize: 14, fontWeight: 700, color: '#53388d' }}>
+              全班同喜奖励已到账：+{Number(hex.classmate_points)} 积分
+            </p>
+          )}
+          {skipPositions.length > 0 && (
+            <p style={{ margin: '6px 0 0', fontSize: 12, color: '#0f6e56' }}>
+              第 {skipPositions.join('、')} 题已跳过，不计入总分（按 {total_count} 题计分）
+            </p>
+          )}
         </div>
 
-        {/* 错题解析 — 只显示做错的题 */}
+        {/* 错题解析：只列做错的题，同一场景的错题合成一张卡 */}
         {result.legacy_record && !result.analysis_available && (
           <div style={{ marginBottom: 24, padding: '14px 16px', background: '#fff8e1', borderRadius: 8, color: '#8a6300' }}>
             这是一条历史成绩，题库内容已变化，逐题解析无法可靠还原。
           </div>
         )}
         {(() => {
-          const wrong = (question_results || []).filter(qr => !qr.is_correct)
-          if (wrong.length === 0) return null
+          const wrongReviews = reviews.filter(review => !review.is_correct)
+          // 海克斯的各种"救回来的题"仍按题号挂回对应小题，避免合并卡片后提示丢失
+          const hexById = new Map((question_results || []).map(row => [row.question_id, row]))
+          const withNotes = wrongReviews.map(review => {
+            const flag = hexById.get(review.item_id)
+            if (!flag) return review
+            const notes = []
+            if (flag.rescued) notes.push('奇迹逆转已挽救此题，计入最终得分。')
+            if (flag.backup_hit) notes.push('备选答案命中，本题按答对计分。')
+            else if (flag.protected) notes.push('本题已保护，按答对计分。')
+            else if (flag.partial_credit) notes.push('本题计入部分抵扣。')
+            if (flag.exempted) notes.push('本题已被免死金牌豁免，仍按得分计入')
+            return notes.length ? { ...review, notes } : review
+          })
+
+          const copyWrongCards = async () => {
+            const plain = value => String(value || '').replace(/<[^>]+>/g, '').trim()
+            const lines = [`【错题卡】${quiz_title}`]
+            withNotes.forEach((review, index) => {
+              const tag = review.scenario?.name ? `［${review.scenario.name}］` : ''
+              lines.push(`${index + 1}. ${tag}${plain(review.text)}`)
+              ;(review.rows || [])
+                .filter(row => !row.ok && row.picked !== false)
+                .forEach(row => lines.push(`   你的：${row.your || '未作答'}｜正确：${row.correct}`))
+              if (review.explanation) lines.push(`   解析：${plain(review.explanation)}`)
+            })
+            const ok = await copyText(lines.join('\n'))
+            setCopyTip(ok ? '已复制到剪贴板' : '复制失败，请手动选中')
+            window.setTimeout(() => setCopyTip(''), 2500)
+          }
+
+          if (withNotes.length === 0) {
+            if (reviews.length === 0) return null
+            return (
+              <div style={{
+                marginBottom: 24, padding: '18px 20px', background: '#fff', borderRadius: 12,
+                borderLeft: '4px solid #11998e', color: '#12604b', fontWeight: 700, fontSize: 14,
+              }}>
+                🎉 本次小测全部答对，没有错题。
+              </div>
+            )
+          }
+
+          const groups = groupReviews(withNotes)
           return (
             <div style={{ marginBottom: 24 }}>
-              <h3 style={{ marginBottom: 16, fontSize: '1rem', color: '#333' }}>错题解析</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {wrong.map((qr) => (
-                  <div key={qr.question_id} style={{
-                    background: '#fff',
-                    borderRadius: 10,
-                    padding: '16px',
-                    borderLeft: '4px solid #e53e3e',
-                  }}>
-                    <div style={{ fontSize: '0.9rem', color: '#333', lineHeight: 1.6, marginBottom: 12 }}>
-                      <span style={{ fontWeight: 700, color: '#e53e3e', marginRight: 8 }}>✗</span>
-                      {qr.text}
-                    </div>
-
-                    {/* 选项 */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
-                      {['A', 'B', 'C', 'D'].map(opt => {
-                        const optData = qr.options ? qr.options[opt] : null
-                        if (!optData || !optData.text) return null
-                        const isUserAnswer = !!optData.is_user_answer
-                        const isCorrectAnswer = !!optData.is_correct_answer
-                        let bg = 'transparent'
-                        let color = '#555'
-                        let label = ''
-                        if (isCorrectAnswer) { bg = '#e8f8f5'; color = '#11998e'; label = ' ✓ 正确答案' }
-                        else if (isUserAnswer) { bg = '#fff5f5'; color = '#e53e3e'; label = ' (你的选择)' }
-                        return (
-                          <div key={opt} style={{
-                            padding: '6px 10px',
-                            borderRadius: 6,
-                            background: bg,
-                            fontSize: '0.85rem',
-                            color,
-                            fontWeight: isUserAnswer || isCorrectAnswer ? 700 : 400,
-                          }}>
-                            <span style={{ fontWeight: 800, marginRight: 6 }}>{opt}.</span>
-                            {optData.text}{label}
-                          </div>
-                        )
-                      })}
-                    </div>
-
-                    {/* 解析 */}
-                    {qr.explanation && (
-                      <div style={{
-                        padding: '10px 12px',
-                        background: '#fff5f5',
-                        borderRadius: 6,
-                        fontSize: '0.82rem',
-                        color: '#c53030',
-                        lineHeight: 1.6,
-                      }}>
-                        💡 {qr.explanation}
-                      </div>
-                    )}
-                  </div>
-                ))}
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
+                <h3 style={{ margin: 0, fontSize: '1rem', color: '#333' }}>错题解析</h3>
+                <span style={{ fontSize: 12, color: '#888' }}>
+                  共 {withNotes.length} 道错题，按场景归类；操作题按小项给分，连线一对、匹配一空、排序一位各算一项
+                </span>
+                {hexCard?.id === 'wrong_collector' && (
+                  <>
+                    <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={copyWrongCards}>
+                      复制错题卡
+                    </button>
+                    {copyTip && <span style={{ fontSize: 12, color: '#0f6e56' }}>{copyTip}</span>}
+                  </>
+                )}
               </div>
+              {groups.map(group => (
+                <ReviewGroupCard key={group.key} group={group} mode="student" />
+              ))}
             </div>
           )
         })()}

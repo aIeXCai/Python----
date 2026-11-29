@@ -20,6 +20,7 @@ class PointsReason(models.TextChoices):
     TYPING = 'typing_attempt', '打字练习'
     QUIZ_BEST = 'quiz_best', '小测最高分'
     HEX_REDRAW = 'hex_redraw', '刷新海克斯'
+    HEX_REWARD = 'hex_reward', '海克斯奖励'
     TEACHER_ADJUST = 'teacher_adjust', '教师调整'
     TEACHER_RESET = 'teacher_reset', '教师清零'
 

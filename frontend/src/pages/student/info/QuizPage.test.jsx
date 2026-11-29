@@ -5,6 +5,8 @@ const mockNavigate = vi.fn()
 const mockStart = vi.fn()
 const mockSave = vi.fn()
 const mockSubmit = vi.fn()
+const mockProtectQuestion = vi.fn()
+const mockUseHex = vi.fn()
 const mockSetContext = vi.fn()
 const mockSetDisabled = vi.fn()
 const mockClose = vi.fn()
@@ -19,6 +21,8 @@ vi.mock('../../../api/info.js', () => ({
   startInfoQuizAttempt: (...args) => mockStart(...args),
   saveInfoQuizAnswers: (...args) => mockSave(...args),
   submitInfoQuizAttempt: (...args) => mockSubmit(...args),
+  skipInfoQuizHexQuestion: (...args) => mockProtectQuestion(...args),
+  useInfoQuizHex: (...args) => mockUseHex(...args),
 }))
 
 vi.mock('../../../contexts/ChatContext.jsx', () => ({
@@ -104,6 +108,109 @@ describe('QuizPage stage 4 attempt flow', () => {
     window.dispatchEvent(new Event('pagehide'))
     await waitFor(() => expect(mockSave).toHaveBeenCalled())
     expect(mockSave.mock.calls[0][2]).toEqual({ keepalive: true })
+  })
+
+  it('lets a protected question stay blank without an unanswered warning', async () => {
+    mockStart.mockResolvedValue({
+      ...attemptData,
+      hex: { card: { id: 'skip_one', name: '跳过一题', rarity: 'purple' }, effects: {} },
+    })
+    mockProtectQuestion.mockResolvedValue({ skip_positions: [2] })
+    render(<QuizPage />)
+    await screen.findByText('可信小测')
+    fireEvent.click(screen.getByRole('button', { name: /下一题/ }))
+    fireEvent.click(screen.getByRole('button', { name: '保护第 2 题' }))
+    expect(await screen.findByRole('button', { name: '第 2 题，已保护' })).toBeInTheDocument()
+    expect(mockProtectQuestion).toHaveBeenCalledWith('123', 2)
+    fireEvent.click(screen.getByRole('button', { name: '提交小测' }))
+    await waitFor(() => expect(mockSubmit).toHaveBeenCalled())
+    expect(window.confirm).not.toHaveBeenCalled()
+    expect(mockSubmit.mock.calls[0][1].answers).toEqual({ 'item-1': 'B' })
+  })
+
+  it('restores a backup, clears it when it becomes the main answer, and saves another', async () => {
+    mockStart.mockResolvedValue({
+      ...attemptData,
+      hex: {
+        card: { id: 'double_insurance', name: '双选保险', rarity: 'purple' },
+        effects: { backup_answers: { 'item-1': 'C' } },
+      },
+    })
+    render(<QuizPage />)
+    await screen.findByRole('button', { name: '第 1 题，已保险' })
+    fireEvent.click(screen.getByRole('button', { name: /选项C1.*备选/ }))
+    expect(screen.queryByText('备选', { exact: true })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '添加备选' }))
+    fireEvent.click(screen.getByRole('button', { name: /选项D1/ }))
+    expect(screen.getByRole('button', { name: /选项D1.*备选/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /下一题/ }))
+    fireEvent.click(screen.getByRole('button', { name: '提交小测' }))
+    await waitFor(() => expect(mockSubmit).toHaveBeenCalled())
+    expect(mockSave.mock.calls[0][1]).toMatchObject({
+      answers: { 'item-1': 'C' }, backup_answers: { 'item-1': 'D' },
+    })
+    expect(mockSubmit.mock.calls[0][1].backup_answers).toEqual({ 'item-1': 'D' })
+  })
+
+  it('saves pending answers before checking and marks the returned question', async () => {
+    mockStart.mockResolvedValue({
+      ...attemptData,
+      hex: { card: { id: 'red_alert', name: '红色警报', rarity: 'purple' }, effects: {} },
+    })
+    mockUseHex.mockResolvedValue({
+      revision: 4, hex: { effects: { interaction: { review: { item_id: 'item-1', answered_count: 1 } } } },
+    })
+    render(<QuizPage />)
+    await screen.findByText('可信小测')
+    fireEvent.click(screen.getByRole('button', { name: /选项A1/ }))
+    fireEvent.click(screen.getByRole('button', { name: '检查已答题目' }))
+    expect(await screen.findByRole('button', { name: '第 1 题，待复查' })).toBeInTheDocument()
+    expect(mockUseHex).toHaveBeenCalledWith('123', { attempt_id: 9, revision: 3, item_ids: [] })
+    expect(mockSave.mock.invocationCallOrder[0]).toBeLessThan(mockUseHex.mock.invocationCallOrder[0])
+  })
+
+  it('updates the paper and clears only the replaced answer after a confirmed swap', async () => {
+    mockStart.mockResolvedValue({
+      ...attemptData,
+      saved_answers: { 'item-1': 'B', 'item-2': 'C' },
+      hex: {
+        card: { id: 'same_tier_swap', name: '换题令', rarity: 'purple' },
+        swap_offer: { item_ids: ['item-1'], max_count: 1 },
+      },
+    })
+    mockUseHex.mockResolvedValue({
+      revision: 3,
+      hex: { effects: { interaction: { replaced_positions: [1] } }, swap_offer: null },
+      questions: [{ ...attemptData.questions[0], item_id: 'spare', text: '新的备用题' }, attemptData.questions[1]],
+      saved_answers: { 'item-2': 'C' },
+    })
+    render(<QuizPage />)
+    fireEvent.click(await screen.findByRole('button', { name: '选本题换题' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认换题' }))
+    expect(await screen.findByText('新的备用题')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '第 1 题，已换题' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /下一题/ }))
+    fireEvent.click(screen.getByRole('button', { name: '提交小测' }))
+    await waitFor(() => expect(mockSubmit).toHaveBeenCalled())
+    expect(mockSubmit.mock.calls[0][1]).toMatchObject({ revision: 3, answers: { 'item-2': 'C' } })
+    expect(mockSubmit.mock.calls[0][1].answers).not.toHaveProperty('item-1')
+  })
+
+  it('uses the last stand reserve instead of submitting at the original deadline', async () => {
+    const now = Date.now()
+    mockStart.mockResolvedValue({
+      ...attemptData,
+      server_time: new Date(now).toISOString(),
+      deadline_at: new Date(now + 90500).toISOString(),
+      hex: {
+        card: { id: 'last_stand', name: '最后一搏', rarity: 'purple' },
+        effects: { original_deadline_at: new Date(now + 500).toISOString(), extra_seconds: 90 },
+      },
+    })
+    render(<QuizPage />)
+    expect(await screen.findByText('倒计时归零时自动续 90 秒。')).toBeInTheDocument()
+    expect(await screen.findByText('最后一搏已触发，当前为续时倒计时。', {}, { timeout: 2000 })).toBeInTheDocument()
+    expect(mockSubmit).not.toHaveBeenCalled()
   })
 
   it('disables the in-platform AI while mounted and restores it on unmount', async () => {

@@ -12,6 +12,7 @@ vi.mock('lucide-react', () => ({
   ClipboardList: () => <span data-testid="icon-clipboard">ClipboardList</span>,
   BarChart2: () => <span data-testid="icon-chart">BarChart2</span>,
   ListChecks: () => <span data-testid="icon-list">ListChecks</span>,
+  ListOrdered: () => <span data-testid="icon-ordered">ListOrdered</span>,
   X: () => <span data-testid="icon-x">X</span>,
   Home: () => <span data-testid="icon-home">Home</span>,
 }))
@@ -43,6 +44,11 @@ vi.mock('./tabs/Tab1Questions', () => ({
     return <div data-testid="tab-questions">Tab1 题库管理</div>
   }
 }))
+vi.mock('./tabs/OperationQuestionsTab', () => ({
+  default: function MockOperationQuestionsTab() {
+    return <div data-testid="tab-operations">操作题库</div>
+  }
+}))
 vi.mock('./tabs/Tab2Sessions', () => ({
   default: function MockTab2Sessions() {
     return <div data-testid="tab-sessions">Tab2 小测管理</div>
@@ -71,12 +77,20 @@ describe('InfoAdmin (信息课管理后台)', () => {
     await screen.findByTestId('tab-units')
   })
 
-  it('点击题库管理Tab切换到Tab1', async () => {
+  it('点击选择题库Tab切换到Tab1', async () => {
     const user = userEvent.setup()
     render(<InfoAdmin />)
     await screen.findByTestId('tab-units')
-    await user.click(screen.getByText('题库管理'))
+    await user.click(screen.getByText('选择题库'))
     await screen.findByTestId('tab-questions')
+  })
+
+  it('点击操作题库Tab切换到操作题库', async () => {
+    const user = userEvent.setup()
+    render(<InfoAdmin />)
+    await screen.findByTestId('tab-units')
+    await user.click(screen.getByText('操作题库'))
+    await screen.findByTestId('tab-operations')
   })
 
   it('点击小测管理Tab切换到Tab2', async () => {

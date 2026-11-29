@@ -4,13 +4,20 @@ from .views import (
     QuestionListView, QuestionCreateView,
     QuestionUpdateView, QuestionDeleteView,
     QuestionImportView,
+    OperationQuestionListView, OperationQuestionCreateView,
+    OperationQuestionUpdateView, OperationQuestionDeleteView,
+    OperationQuestionImportView,
+    OperationScenarioListView, OperationScenarioCreateView,
+    OperationScenarioUpdateView, OperationScenarioDeleteView,
     QuizSessionListView, QuizSessionCreateView,
     QuizSessionUpdateView, QuizSessionDeleteView,
     QuizSessionToggleView, QuizSessionStatusView, QuizAttemptResetView,
     QuizStatsOverviewView, QuizStatsSessionView,
     QuizStatsSessionDetailView, QuizStatsGradeView,
-    QuizStatsSubmissionsView,
+    QuizStatsSubmissionsView, QuizSubmissionReviewView,
+    HexCatalogView,
 )
+from .views_upload import QuestionImageUploadView
 
 urlpatterns = [
     path('admin/info/classes/', ClassListView.as_view(), name='info-classes-list'),
@@ -29,6 +36,22 @@ urlpatterns = [
     # Bulk import
     path('admin/info/questions/import/', QuestionImportView.as_view(), name='info-questions-import'),
 
+    # Operation question CRUD
+    path('admin/info/operation-questions/', OperationQuestionListView.as_view(), name='info-operation-questions-list'),
+    path('admin/info/operation-questions/create/', OperationQuestionCreateView.as_view(), name='info-operation-questions-create'),
+    path('admin/info/operation-questions/<int:pk>/', OperationQuestionUpdateView.as_view(), name='info-operation-questions-update'),
+    path('admin/info/operation-questions/<int:pk>/delete/', OperationQuestionDeleteView.as_view(), name='info-operation-questions-delete'),
+    path('admin/info/operation-questions/import/', OperationQuestionImportView.as_view(), name='info-operation-questions-import'),
+
+    # Operation scenario（场景 / 大题包）
+    path('admin/info/operation-scenarios/', OperationScenarioListView.as_view(), name='info-operation-scenarios-list'),
+    path('admin/info/operation-scenarios/create/', OperationScenarioCreateView.as_view(), name='info-operation-scenarios-create'),
+    path('admin/info/operation-scenarios/<int:pk>/', OperationScenarioUpdateView.as_view(), name='info-operation-scenarios-update'),
+    path('admin/info/operation-scenarios/<int:pk>/delete/', OperationScenarioDeleteView.as_view(), name='info-operation-scenarios-delete'),
+
+    # 题干配图上传（AI 课题库编辑也复用这个地址）
+    path('admin/info/images/', QuestionImageUploadView.as_view(), name='info-question-image-upload'),
+
     # QuizSession CRUD
     path('admin/info/sessions/', QuizSessionListView.as_view(), name='info-sessions-list'),
     path('admin/info/sessions/create/', QuizSessionCreateView.as_view(), name='info-sessions-create'),
@@ -38,10 +61,14 @@ urlpatterns = [
     path('admin/info/sessions/<int:pk>/status/', QuizSessionStatusView.as_view(), name='info-sessions-status'),
     path('admin/info/sessions/<int:pk>/students/<int:student_id>/reset/', QuizAttemptResetView.as_view(), name='info-attempt-reset'),
 
+    # Hex
+    path('admin/info/hex/cards/', HexCatalogView.as_view(), name='info-hex-cards'),
+
     # Stats
     path('admin/info/stats/overview/', QuizStatsOverviewView.as_view(), name='info-stats-overview'),
     path('admin/info/stats/submissions/', QuizStatsSubmissionsView.as_view(), name='info-stats-submissions'),
     path('admin/info/stats/sessions/', QuizStatsSessionView.as_view(), name='info-stats-sessions'),
     path('admin/info/stats/sessions/<int:pk>/', QuizStatsSessionDetailView.as_view(), name='info-stats-session-detail'),
+    path('admin/info/submissions/<int:pk>/review/', QuizSubmissionReviewView.as_view(), name='info-submission-review'),
     path('admin/info/stats/grade/<str:grade>/', QuizStatsGradeView.as_view(), name='info-stats-grade'),
 ]

@@ -391,7 +391,6 @@ class PointsApiTests(APITestCase):
         self.assertEqual(response.status_code, 403)
 
 
-
 class InfoQuizHookTests(APITestCase):
     """端到端验证：走真实交卷接口，积分钩子必须自动记账。"""
 
@@ -441,6 +440,23 @@ class InfoQuizHookTests(APITestCase):
                 user=self.student, reason=PointsReason.QUIZ_BEST,
             ).exists()
         )
+
+    def test_result_reports_each_attempts_actual_points_delta(self):
+        endpoint = f'/api/info/quizzes/{self.session.pk}'
+        for answered, expected in ((2, '50.0'), (3, '25.0'), (3, '0.0')):
+            with self.subTest(answered=answered, expected=expected):
+                started = self.client.post(endpoint + '/attempt/', {}, format='json', **auth(self.student))
+                attempt = QuizSubmission.objects.get(pk=started.json()['attempt_id'])
+                items = attempt.snapshot_json['questions'][:answered]
+                result = self.client.post(endpoint + '/attempt/submit/', {
+                    'attempt_id': attempt.pk,
+                    'revision': attempt.answer_revision,
+                    'answers': {item['item_id']: item['correct_option'] for item in items},
+                }, format='json', **auth(self.student))
+                self.assertEqual(result.status_code, 200)
+                receipt = self.client.get(endpoint + '/result/', **auth(self.student))
+                self.assertEqual(receipt.json()['quiz_points'], expected)
+        self.assertEqual(balance_for(self.student), Decimal('75.0'))
 
 
 class RankTests(APITestCase):

@@ -1,6 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { BookOpen, Plus, Edit2, Trash2, FileText, X, Upload, CheckCircle } from 'lucide-react'
 import { GRADES } from '../../../constants/grades.js'
+import RichQuestionText from '../../../components/RichQuestionText.jsx'
+import QuestionImageButton from '../../../components/QuestionImageButton.jsx'
+import { uploadQuestionImageMarkdown } from '../../../api/info.js'
+import { plainQuestionPreview } from '../../../utils/questionText.js'
 
 const DIFFICULTY_COLORS = { easy: '#38ef7d', medium: '#f59e0b', hard: '#ef4444' }
 
@@ -166,7 +170,7 @@ export default function Tab1Questions({
                         {difficultyLabel(q.difficulty)}
                       </span>
                     </td>
-                    <td style={{ padding: '10px 14px', color: '#333', maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{q.text}</td>
+                    <td style={{ padding: '10px 14px', color: '#333', maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={plainQuestionPreview(q.text)}>{plainQuestionPreview(q.text)}</td>
                     <td style={{ padding: '10px 14px', fontWeight: 800, color: '#11998e' }}>{q.answer}</td>
                     <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
                       <button onClick={() => openEditQuestion(q)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#17a2b8', padding: '4px', display: 'inline-flex' }}><Edit2 size={14} /></button>
@@ -209,6 +213,52 @@ export default function Tab1Questions({
 
 // ── 题目弹窗 ────────────────────────────────────────────────────────────────
 function QuestionModal({ qModal, setQModal, qForm, setQForm, qMsg, handleSaveQuestion, qSaving, qAllUnits }) {
+  const textRef = useRef(null)
+  const explanationRef = useRef(null)
+  const [pasteBusy, setPasteBusy] = useState(false)
+  const [pasteError, setPasteError] = useState('')
+
+  // 在光标处插入 Markdown，不打断老师已经写好的文字
+  const insertMarkdown = (field, ref, snippet) => {
+    const el = ref.current
+    const current = qForm[field] || ''
+    const start = el?.selectionStart ?? current.length
+    const end = el?.selectionEnd ?? current.length
+    const next = `${current.slice(0, start)}${snippet}${current.slice(end)}`
+    setQForm(prev => ({ ...prev, [field]: next }))
+    requestAnimationFrame(() => {
+      if (!el) return
+      el.focus()
+      const pos = start + snippet.length
+      el.setSelectionRange(pos, pos)
+    })
+  }
+
+  const insertAtCursor = (snippet) => insertMarkdown('text', textRef, snippet)
+
+  // 直接 Ctrl+V 截图（老师最常用的方式）
+  const handlePaste = async (event) => {
+    const files = Array.from(event.clipboardData?.files || [])
+    let image = files.find(file => file.type.startsWith('image/'))
+    if (!image) {
+      // 部分浏览器只把截图放在 items 里
+      const item = Array.from(event.clipboardData?.items || [])
+        .find(entry => entry.kind === 'file' && entry.type.startsWith('image/'))
+      image = item?.getAsFile() || null
+    }
+    if (!image) return
+    event.preventDefault()
+    setPasteBusy(true)
+    setPasteError('')
+    try {
+      insertAtCursor(await uploadQuestionImageMarkdown(image))
+    } catch (err) {
+      setPasteError(err?.message || '粘贴的图片上传失败')
+    } finally {
+      setPasteBusy(false)
+    }
+  }
+
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }} onClick={() => setQModal({ open: false, mode: 'create', data: null })}>
       <div style={{ background: 'white', borderRadius: 16, padding: '28px', maxWidth: 640, width: '100%', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', maxHeight: '88vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
@@ -254,10 +304,32 @@ function QuestionModal({ qModal, setQModal, qForm, setQForm, qMsg, handleSaveQue
 
           {/* 题目正文 */}
           <div>
-            <label style={{ fontSize: 12, fontWeight: 600, color: '#666', display: 'block', marginBottom: 4 }}>题目正文 *</label>
-            <textarea value={qForm.text} onChange={e => setQForm(p => ({ ...p, text: e.target.value }))} rows={3}
-              placeholder="请输入题目内容"
-              style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1.5px solid #ddd', fontSize: 13, resize: 'vertical', boxSizing: 'border-box' }} required />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 4 }}>
+              <label style={{ fontSize: 12, fontWeight: 600, color: '#666' }}>题目正文 *</label>
+              <QuestionImageButton onInsert={insertAtCursor} label="插入图片" />
+              <span style={{ fontSize: 11.5, color: '#98a2b3' }}>
+                {pasteBusy ? '截图上传中…' : '也可以直接把截图粘贴到正文里'}
+              </span>
+            </div>
+            <textarea
+              ref={textRef}
+              value={qForm.text}
+              onChange={e => setQForm(p => ({ ...p, text: e.target.value }))}
+              onPaste={handlePaste}
+              rows={4}
+              placeholder={'请输入题目内容；图片可点「插入图片」或直接粘贴截图；代码用 ```python 包起来'}
+              style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1.5px solid #ddd', fontSize: 13, resize: 'vertical', boxSizing: 'border-box', lineHeight: 1.6 }}
+              required
+            />
+            {pasteError && <p role="alert" style={{ margin: '6px 0 0', fontSize: 12, color: '#c53030' }}>{pasteError}</p>}
+            {qForm.text && (
+              <details style={{ marginTop: 8 }}>
+                <summary style={{ cursor: 'pointer', fontSize: 12, color: '#11998e', fontWeight: 600 }}>预览渲染效果</summary>
+                <div style={{ marginTop: 6, padding: '10px 12px', borderRadius: 8, border: '1px solid #e3e7f0', background: '#fbfcfe', fontSize: 13, color: '#333' }}>
+                  <RichQuestionText value={qForm.text} />
+                </div>
+              </details>
+            )}
           </div>
 
           {/* 选项 */}
@@ -290,8 +362,14 @@ function QuestionModal({ qModal, setQModal, qForm, setQForm, qMsg, handleSaveQue
                 style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1.5px solid #ddd', fontSize: 13 }} />
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 600, color: '#666', display: 'block', marginBottom: 4 }}>解析（可选）</label>
-              <textarea value={qForm.explanation} onChange={e => setQForm(p => ({ ...p, explanation: e.target.value }))} rows={2}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+                <label style={{ fontSize: 12, fontWeight: 600, color: '#666' }}>解析（可选）</label>
+                <QuestionImageButton
+                  onInsert={snippet => insertMarkdown('explanation', explanationRef, snippet)}
+                  label="插入图片"
+                />
+              </div>
+              <textarea ref={explanationRef} value={qForm.explanation} onChange={e => setQForm(p => ({ ...p, explanation: e.target.value }))} rows={2}
                 style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1.5px solid #ddd', fontSize: 13, resize: 'vertical', boxSizing: 'border-box' }} />
             </div>
           </div>

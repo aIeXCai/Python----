@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Copy,
   Edit2,
@@ -21,6 +21,8 @@ import {
   updateAIChoiceQuestion,
 } from "../../../api/aiQuiz.js";
 import { GRADES } from "../../../constants/grades.js";
+import QuestionImageButton from "../../../components/QuestionImageButton.jsx";
+import { plainQuestionPreview } from "../../../utils/questionText.js";
 import "./AIChoiceQuestionsTab.css";
 
 const panel = {
@@ -57,8 +59,25 @@ function QuestionDialog({ question, sections, onClose, onSave }) {
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const stemRef = useRef(null);
+  const explanationRef = useRef(null);
   const set = (key, value) =>
     setForm((current) => ({ ...current, [key]: value }));
+
+  // 题干/解析支持配图：上传后把 Markdown 插到光标处
+  const insertMarkdown = (key, ref, snippet) => {
+    const field = ref.current;
+    const current = form[key] || "";
+    const start = field?.selectionStart ?? current.length;
+    const end = field?.selectionEnd ?? current.length;
+    set(key, `${current.slice(0, start)}${snippet}${current.slice(end)}`);
+    requestAnimationFrame(() => {
+      if (!field) return;
+      field.focus();
+      const pos = start + snippet.length;
+      field.setSelectionRange(pos, pos);
+    });
+  };
   const submit = async (event) => {
     event.preventDefault();
     setSaving(true);
@@ -201,14 +220,21 @@ function QuestionDialog({ question, sections, onClose, onSave }) {
               />
             </label>
           </div>
-          <label
-            style={{ display: "grid", gap: 5, fontSize: 12, fontWeight: 700 }}
-          >
-            题干
+          <div style={{ display: "grid", gap: 5, fontSize: 12, fontWeight: 700 }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              题干
+              <QuestionImageButton
+                onInsert={(snippet) => insertMarkdown("text", stemRef, snippet)}
+              />
+              <span style={{ fontWeight: 400, color: "#98a2b3" }}>
+                代码用 ```python 包起来；图片点「插入图片」
+              </span>
+            </span>
             <textarea
+              ref={stemRef}
               aria-label="选择题题干"
               required
-              rows={3}
+              rows={4}
               value={form.text}
               onChange={(event) => set("text", event.target.value)}
               style={{
@@ -216,9 +242,10 @@ function QuestionDialog({ question, sections, onClose, onSave }) {
                 border: "1px solid #d9deea",
                 borderRadius: 8,
                 resize: "vertical",
+                fontWeight: 400,
               }}
             />
-          </label>
+          </div>
           <div
             style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}
           >
@@ -276,11 +303,15 @@ function QuestionDialog({ question, sections, onClose, onSave }) {
               ))}
             </select>
           </label>
-          <label
-            style={{ display: "grid", gap: 5, fontSize: 12, fontWeight: 700 }}
-          >
-            答案解析
+          <div style={{ display: "grid", gap: 5, fontSize: 12, fontWeight: 700 }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              答案解析
+              <QuestionImageButton
+                onInsert={(snippet) => insertMarkdown("explanation", explanationRef, snippet)}
+              />
+            </span>
             <textarea
+              ref={explanationRef}
               aria-label="答案解析"
               rows={3}
               value={form.explanation}
@@ -292,7 +323,7 @@ function QuestionDialog({ question, sections, onClose, onSave }) {
                 resize: "vertical",
               }}
             />
-          </label>
+          </div>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
             <button
               type="button"
@@ -946,7 +977,7 @@ export default function AIChoiceQuestionsTab({ currentUser }) {
                     <input type="checkbox" aria-label={`选择选择题${question.id}`} disabled={!question.can_edit_content} checked={selectedIds.has(question.id)} onChange={() => toggleOne(question.id)} />
                   </td>
                   <td style={{ padding: 12, maxWidth: 350 }}>
-                    <div style={{ fontWeight: 650 }}>{question.text}</div>
+                    <div style={{ fontWeight: 650 }} title={plainQuestionPreview(question.text)}>{plainQuestionPreview(question.text)}</div>
                     <div
                       style={{ color: "#8a909d", fontSize: 11, marginTop: 4 }}
                     >
