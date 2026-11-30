@@ -4,24 +4,31 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>打字登山</title>
 <style>
-:root{color-scheme:light;--paper:#f0f1e9;--ink:#193128;--muted:#4e665b;--line:#cbd4c8;--accent:#c9ed82;--white:#fafbf5;--mono:"SFMono-Regular",Consolas,monospace}
+:root{color-scheme:light;--paper:#f3f3e9;--ink:#193d33;--muted:#4d665d;--line:#dce4d8;--accent:#c9ed82;--white:#fffef6;--mono:"SFMono-Regular",Consolas,monospace}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
 button,select,textarea{font:inherit}button{cursor:pointer}button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #3e7957;outline-offset:3px}
 button:disabled{cursor:default;opacity:.55} [hidden]{display:none!important}
-header{max-width:1440px;margin:auto;padding:19px 32px;display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--line)}
-.mark{display:grid;place-items:center;background:#18352b;color:var(--accent);width:38px;height:38px;font-size:22px;border-radius:9px}
-header strong{font-size:19px;letter-spacing:.06em;white-space:nowrap}header small{color:var(--muted);margin-left:auto}
-header .today-bests{text-align:right;font-size:13px}.today-bests span{white-space:nowrap}.today-bests b{color:var(--ink);font-variant-numeric:tabular-nums}
-main{max-width:1440px;margin:auto;padding:22px 32px 24px}
+main{width:min(1320px,calc(100% - 72px));margin:auto;padding:20px 0 24px}
+.welcome{
+  position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;
+  min-height:126px;margin-bottom:12px;padding:15px 24px;border-radius:18px;background:#1a4d40;color:#fff9e8
+}
+.welcome::before,.welcome::after{content:"";position:absolute;inset:0;z-index:-1}
+.welcome::before{background:url("./everest-mascots.webp") right 43%/auto 210% no-repeat}
+.welcome::after{background:linear-gradient(90deg,#1a4d40 48%,#1a4d40c9 53%,transparent 66%)}
+.welcome h1{margin:0;font:700 clamp(25px,3vw,36px)/1.25 "Songti SC",SimSun,serif}
+.today-bests{margin:6px 0 0;color:#eef1df;font-size:13px}
+.today-bests span{white-space:nowrap}
+.today-bests b{color:#ffe3a5;font-variant-numeric:tabular-nums}
 .toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:17px}
 .tabs,.actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.tabs{border:1px solid var(--line);border-radius:9px;padding:3px}
+.tabs{background:var(--white);border:1px solid var(--line);border-radius:9px;padding:3px}
 button,select{background:var(--white);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:7px 13px}
 .tabs button{background:transparent;border-color:transparent;color:var(--muted)}
-.tabs [aria-pressed="true"],.primary{background:#18352b;color:#fff;border-color:#18352b}
-.actions label{display:flex;align-items:center;gap:5px;color:var(--muted);margin-left:5px}
+.tabs [aria-pressed="true"],.primary{background:#21624e;color:#fff;border-color:#21624e}
+.actions label{display:flex;align-items:center;gap:5px;color:var(--muted);max-width:100%;white-space:nowrap}
 .grid{display:grid;grid-template-columns:246px minmax(0,1fr);gap:16px;align-items:start}
-aside,.typing{background:var(--white);border:1px solid var(--line);border-radius:12px}
+aside,.typing{background:var(--white);border:1px solid var(--line);border-radius:14px;box-shadow:0 3px 12px #213e3110}
 aside{overflow:hidden}.rankhead{padding:17px 16px 11px}.rankhead h2,h2{font-size:16px;margin:0}.rankhead p{margin:4px 0 0;color:var(--muted);font-size:12px}
 .rankcols,.row{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:7px}
 .rankcols{padding:8px 13px;color:var(--muted);font-size:11px;border-bottom:1px solid var(--line)}
@@ -32,7 +39,7 @@ aside{overflow:hidden}.rankhead{padding:17px 16px 11px}.rankhead h2,h2{font-size
 .stage{min-width:0;display:grid;gap:14px}.mountain{position:relative;overflow:hidden;border-radius:12px;background:#183d34;color:white;min-height:312px;isolation:isolate}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .peak{position:relative;pointer-events:none;padding:21px 23px;text-shadow:0 1px 12px #17342b;max-width:58%}
-.peak small{font-size:11px;letter-spacing:.14em;color:#e1eadb}.peak h1{font-family:"Songti SC",SimSun,serif;font-size:clamp(24px,3.7vw,43px);line-height:1.12;margin:5px 0 4px;letter-spacing:.04em}
+.peak small{font-size:11px;letter-spacing:.14em;color:#e1eadb}.peak h2{font-family:"Songti SC",SimSun,serif;font-size:clamp(24px,3.7vw,43px);line-height:1.12;margin:5px 0 4px;letter-spacing:.04em}
 .peakheading{display:flex;align-items:flex-start;gap:8px}
 .peak-info{pointer-events:auto;flex:none;width:25px;height:25px;padding:0;margin-top:3px;border-radius:50%;border-color:#d3e2d9;background:#17342bd9;color:#fff;font:700 15px/1 Georgia,serif}
 .peak-info:focus-visible{outline-color:#d9fc99}.peak-info:hover{background:#285648}
@@ -74,24 +81,30 @@ button.ref{border:0;border-radius:2px;padding:0 1px;color:#4e665b;line-height:in
 .replay{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px;color:var(--muted);font-size:12px}.replay input{accent-color:#315d46;flex:1;min-width:100px}
 .diagnostics{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted)}
 .diagnostics label{display:inline-flex;align-items:center;gap:4px}.diagnostics b{font-family:var(--mono);color:var(--ink)}
-@media(max-width:850px){header,main{padding-left:15px;padding-right:15px}.grid{grid-template-columns:170px minmax(0,1fr)}.row,.rankcols{padding-inline:8px;gap:4px}.mountain{min-height:285px}}
-@media(max-width:640px){header .today-bests{max-width:205px;font-size:12px}.grid{grid-template-columns:1fr}.stage{grid-row:1}.mountain{min-height:266px}.peak{padding-left:13px}.watch{right:9px;top:12px}.mapfoot{gap:10px}.mapfoot strong{font-size:14px}.typing{padding:12px}.rows{max-height:210px}}
-@media(min-width:641px) and (max-height:800px){header{padding-block:13px}main{padding-block:15px}.toolbar{margin-bottom:12px}.mountain{min-height:275px}#passage{height:132px}.replay{margin-top:4px}}
+@media(max-width:1080px){main{width:calc(100% - 36px)}}
+@media(max-width:850px){.grid{grid-template-columns:170px minmax(0,1fr)}.row,.rankcols{padding-inline:8px;gap:4px}.mountain{min-height:285px}}
+@media(max-width:640px){main{width:calc(100% - 24px);padding-top:14px}.welcome{padding-inline:14px}.welcome::before{background-position:67% 45%;background-size:auto 190%}.welcome::after{background:linear-gradient(90deg,#1a4d40 12%,#1a4d40c9 54%,#1a4d4038)}.today-bests{max-width:205px;font-size:12px}.grid{grid-template-columns:1fr}.stage{grid-row:1}.mountain{min-height:266px}.peak{padding-left:13px}.watch{right:9px;top:12px}.mapfoot{gap:10px}.mapfoot strong{font-size:14px}.typing{padding:12px}.rows{max-height:210px}}
+@media(min-width:641px) and (max-height:800px){main{padding-block:12px}.welcome{min-height:90px;padding-block:10px}.toolbar{margin-bottom:12px}.mountain{min-height:235px}#passage{height:132px}.replay{margin-top:4px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 .actions .toolbar-button{display:inline-flex;align-items:center;justify-content:center;min-height:38px;min-width:93px;margin:0;border-radius:7px;padding:7px 13px;font:inherit;line-height:1.35;text-decoration:none}
 .actions .home,.actions #start{width:155px}
-.actions .home{background:#345a70;color:#fff;border:1px solid #345a70}
-.actions .home:hover{background:#24465a}
+.actions .home{background:#e7efe3;color:#174b3a;border:1px solid var(--line)}
+.actions .home:hover{background:#dbe9d8}
 .actions .home:focus-visible{outline:2px solid #3e7957;outline-offset:3px}
 .actions .pause{background:#f3e6bd;color:#46350b;border:1px solid #b9a465}
-#connection{color:#92321f}#articleSelect{max-width:22em}
+#connection{color:#92321f}#articleSelect{max-width:22em;min-width:0;text-overflow:ellipsis}
 #desk[data-paused=true]{cursor:default}
 
 </style>
 <body>
-<header><span class="mark" aria-hidden="true">▲</span><strong>打字登山</strong><small class="today-bests" aria-live="polite">今日最高分：<span>中文 <b id="todayZh">—</b></span>；<span>英文 <b id="todayEn">—</b></span></small></header>
 <main>
+<section class="welcome" aria-labelledby="welcome-title">
+  <div>
+    <h1 id="welcome-title">打字登山</h1>
+    <p class="today-bests" aria-live="polite">今日最高分：<span>中文 <b id="todayZh">—</b></span>；<span>英文 <b id="todayEn">—</b></span></p>
+  </div>
+</section>
 <div class="toolbar">
   <div class="tabs" role="group" aria-label="练习语言">
     <button id="zh" aria-pressed="true">中文练习</button><button id="en" aria-pressed="false">英文练习</button>
@@ -115,7 +128,7 @@ button.ref{border:0;border-radius:2px;padding:0 1px;color:#4e665b;line-height:in
       <canvas id="map" role="img" aria-label="攀登路线示意图"></canvas>
       <div class="peak">
         <small id="zone"></small>
-        <div class="peakheading"><h1 id="peak"></h1><button id="peakInfo" class="peak-info" type="button" aria-label="山峰介绍" aria-haspopup="dialog">i</button></div>
+        <div class="peakheading"><h2 id="peak"></h2><button id="peakInfo" class="peak-info" type="button" aria-label="山峰介绍" aria-haspopup="dialog">i</button></div>
       </div>
       <div class="watch"><small id="timeLabel">剩余时间</small><strong id="timer">05:00</strong></div>
       <div id="summit" role="status" hidden></div>

@@ -18,8 +18,7 @@ vi.mock('../../components/Navbar.jsx', () => ({ default: () => <div data-testid=
 // Mock lucide-react icons（含称号徽章、积分条与风云榜用到的图标）
 vi.mock('lucide-react', () => ({
   Keyboard: () => <span aria-hidden="true" />,
-  Brain: () => <span data-testid="brain-icon">Brain</span>,
-  Monitor: () => <span data-testid="monitor-icon">Monitor</span>,
+  ArrowRight: () => <span aria-hidden="true" />,
   Sparkles: () => <span aria-hidden="true" />,
   Trophy: () => <span aria-hidden="true" />,
   Star: () => <span aria-hidden="true" />,
@@ -107,16 +106,16 @@ describe('CourseSelect.jsx', () => {
   })
 
   // ── 课程卡片 ──
-  it('renders AI course card with Brain icon', () => {
+  it('links to the AI course dashboard', () => {
     renderAsUser()
     expect(screen.getByText('人工智能课')).toBeTruthy()
-    expect(screen.getByTestId('brain-icon')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '人工智能课' })).toHaveAttribute('href', '/student/dashboard?course=ai')
   })
 
-  it('renders Info course card with Monitor icon', () => {
+  it('links to the information technology dashboard', () => {
     renderAsUser()
     expect(screen.getByText('信息科技课')).toBeTruthy()
-    expect(screen.getByTestId('monitor-icon')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '信息科技课' })).toHaveAttribute('href', '/student/dashboard?course=info')
   })
 
   it('renders both course cards', () => {

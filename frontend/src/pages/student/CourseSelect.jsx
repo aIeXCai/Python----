@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { Brain, Keyboard, Monitor } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { getCurrentUser, getToken } from '../../api/index.js'
 import { getMyPoints, getPointsLeaderboard } from '../../api/points.js'
@@ -9,11 +9,15 @@ import PointsBoard from '../../components/PointsBoard.jsx'
 import PointsCard from '../../components/PointsCard.jsx'
 import PointsLedger from '../../components/PointsLedger.jsx'
 import TitleLadder from '../../components/TitleLadder.jsx'
+import StudentWelcome from './StudentWelcome.jsx'
+import pythonCard from '../../assets/student/card-python.webp'
+import infoCard from '../../assets/student/card-info.webp'
+import typingCard from '../../assets/student/card-typing.webp'
 import './CourseSelect.css'
 
 const POINTS_POLL_MS = 20000
 
-function CourseCard({ name, title, icon: Icon, to, onClick, children, footer }) {
+function CourseCard({ name, title, artwork, to, onClick, children, footer }) {
   return (
     <Link
       to={to}
@@ -21,10 +25,15 @@ function CourseCard({ name, title, icon: Icon, to, onClick, children, footer }) 
       className={`course-card course-card--${name}`}
       aria-labelledby={`course-title-${name}`}
     >
-      <Icon size={58} aria-hidden="true" />
-      <h2 id={`course-title-${name}`}>{title}</h2>
-      <p>{children}</p>
-      <div className="course-card-footer">{footer}</div>
+      <img className="course-card-artwork" src={artwork} alt="" width="800" height="320" loading="lazy" decoding="async" />
+      <div className="course-card-content">
+        <h3 id={`course-title-${name}`}>{title}</h3>
+        <p>{children}</p>
+        <div className="course-card-footer">{footer}</div>
+        <span className="course-card-action">
+          {name === 'typing' ? '开始训练' : '进入课程'} <ArrowRight size={16} aria-hidden="true" />
+        </span>
+      </div>
     </Link>
   )
 }
@@ -148,13 +157,10 @@ export default function CourseSelect() {
 
   const username = user.display_name || user.username || ''
   return (
-    <div className="page-bg">
-      <Navbar username={username} grade={user.grade || ''} class_num={user.class_num || ''} />
+    <div className="page-bg campus-student">
+      <Navbar username={username} grade={user.grade || ''} class_num={user.class_num || ''} campusTheme />
       <main className="main-content">
-        <div className="welcome-section">
-          <h1>欢迎回来，{username}！</h1>
-          <p>请选择你要进入的课程</p>
-        </div>
+        <StudentWelcome username={username} description="请选择你要进入的课程" />
 
         {/* 与仪表盘同一套积分卡：余额、境界（可点开天梯）、排名、累计与消耗 */}
         <PointsCard
@@ -164,22 +170,23 @@ export default function CourseSelect() {
           onOpenLedger={() => setLedgerOpen(true)}
         />
 
+        <h2 className="course-select-heading">课程入口</h2>
         <div className="select-layout">
           <div className="select-main">
             <div className="course-card-grid">
-              <CourseCard name="ai" title="人工智能课" icon={Brain}
+              <CourseCard name="ai" title="人工智能课" artwork={pythonCard}
                 to="/student/dashboard?course=ai" onClick={() => localStorage.setItem('selected_course', 'ai')}
                 footer="授课教师：Alex">
-                Python 编程学习<br />透过代码挑战提升演算法思维
+                Python 编程与代码挑战
               </CourseCard>
-              <CourseCard name="info" title="信息科技课" icon={Monitor}
+              <CourseCard name="info" title="信息科技课" artwork={infoCard}
                 to="/student/dashboard?course=info" onClick={() => localStorage.setItem('selected_course', 'info')}
                 footer="授课教师：Alex">
-                在线测验学习<br />选择题与综合题强化资讯素养
+                在线测验与场景操作题
               </CourseCard>
-              <CourseCard name="typing" title="打字训练" icon={Keyboard} to="/student/typing"
+              <CourseCard name="typing" title="打字训练" artwork={typingCard} to="/student/typing"
                 footer={<TypingBests scores={scores} status={scoreStatus} />}>
-                中英文打字登山<br />每次最长 5 分钟
+                中英文打字登山 · 5 分钟
               </CourseCard>
             </div>
           </div>

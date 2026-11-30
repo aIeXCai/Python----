@@ -56,7 +56,7 @@ describe('TeacherLogin.jsx', () => {
 
   it('renders 登录 button', () => {
     renderTeacherLogin()
-    expect(screen.getByRole('button', { name: /登录/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '教师登录' })).toBeTruthy()
   })
 
   it('renders back to student login link', () => {
@@ -68,7 +68,7 @@ describe('TeacherLogin.jsx', () => {
   it('shows error when submitting empty form', async () => {
     const user = userEvent.setup()
     renderTeacherLogin()
-    await user.click(screen.getByRole('button', { name: /登录/i }))
+    await user.click(screen.getByRole('button', { name: '教师登录' }))
     expect(screen.getByText(/请填写用户名和密码/i)).toBeTruthy()
   })
 
@@ -95,7 +95,7 @@ describe('TeacherLogin.jsx', () => {
     renderTeacherLogin()
     await user.type(screen.getByPlaceholderText(/用户名/i), 'alex')
     await user.type(screen.getByPlaceholderText(/密码/i), 'teacher123')
-    await user.click(screen.getByRole('button', { name: /登录/i }))
+    await user.click(screen.getByRole('button', { name: '教师登录' }))
     await new Promise(r => setTimeout(r, 50))
 
     expect(mockSetItem).toHaveBeenCalledWith('token', 'test-teacher-token-xyz')
@@ -115,10 +115,10 @@ describe('TeacherLogin.jsx', () => {
     renderTeacherLogin()
     await user.type(screen.getByPlaceholderText(/用户名/i), 'alex')
     await user.type(screen.getByPlaceholderText(/密码/i), 'wrongpassword')
-    await user.click(screen.getByRole('button', { name: /登录/i }))
+    await user.click(screen.getByRole('button', { name: '教师登录' }))
     await new Promise(r => setTimeout(r, 50))
 
-    expect(screen.getByText(/用户名或密码错误/i)).toBeTruthy()
+    expect(await screen.findByRole('alertdialog', { name: '登录失败' })).toHaveTextContent('用户名或密码错误')
   })
 
   it('shows generic error on network failure', async () => {
@@ -128,7 +128,7 @@ describe('TeacherLogin.jsx', () => {
     renderTeacherLogin()
     await user.type(screen.getByPlaceholderText(/用户名/i), 'alex')
     await user.type(screen.getByPlaceholderText(/密码/i), 'teacher123')
-    await user.click(screen.getByRole('button', { name: /登录/i }))
+    await user.click(screen.getByRole('button', { name: '教师登录' }))
     await new Promise(r => setTimeout(r, 50))
 
     expect(screen.getByText(/Network failure/i)).toBeTruthy()

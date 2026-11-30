@@ -1,0 +1,5 @@
+@font-face {
+  font-family: "Baisheng Long Cang";
+  src: url("/src/assets/auth/longcang.ttf") format("truetype");
+  font-display: swap;
+}
