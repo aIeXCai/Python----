@@ -59,6 +59,16 @@ def finish(attempt, now):
         return
     count, accuracy, progress = calculate(attempt, session_articles(attempt), attempt.checkpoint)
     score = score_for(progress)
+    # 结算时把最终进度落库：榜单按本局进度展示，结算后要停在这个值上。
+    with localcontext() as ctx:
+        ctx.prec = 30
+        stored = (Decimal(progress.numerator) / progress.denominator).quantize(Decimal('1e-18'))
+    if progress < 1:
+        stored = min(stored, Decimal('0.999999999999999999'))
+    elif attempt.summit_at is None:
+        attempt.summit_at = now
+        attempt.summit_elapsed = DURATION_SECONDS - (attempt.deadline_at - now).total_seconds()
+    attempt.progress = stored
     # 积分：打多少次发多少次，不封顶（2026-11-24 定稿口径）；
     # 单价按 POINTS_TYPING_WEIGHT 折算，结果面板要显示真正到账的分。
     from points.services import safe_settle, settle_typing, typing_points_for
@@ -73,7 +83,7 @@ def finish(attempt, now):
         'summit_seconds': summit_seconds(attempt) if progress == 1 else None,
     }
     attempt.active_student = None
-    attempt.save(update_fields=['result', 'active_student'])
+    attempt.save(update_fields=['result', 'active_student', 'progress', 'summit_at', 'summit_elapsed'])
     TypingPointSubmission.objects.create(attempt=attempt, score=score, settled_at=now)
     # 积分：打多少次发多少次，不封顶（2026-11-24 定稿口径）。
     safe_settle(settle_typing, attempt, score, settled_at=now)
@@ -143,23 +153,27 @@ def _board_label(student, name_counts):
 
 
 def leaderboard(student, activity, language):
-    entries = {}
+    """海拔榜按「本局」算：每人只取最近开始的那一局，进行中实时刷新，结算后停在最终值。
+
+    不取历史最好成绩——同一场里重开一局，榜单立刻回到新局的进度（从大本营重新爬）。
+    """
+    latest = {}
     records = TypingAttempt.objects.filter(
         activity=activity, language=language, student__grade=student.grade,
         student__class_num=activity.class_num,
-    ).select_related('student').order_by('-progress', '-started_at')
-    peak = activity.languages[language]['peak']
+    ).select_related('student').order_by('-started_at', '-id')
     for row in records:
-        if row.student_id not in entries:
-            entries[row.student_id] = row
+        latest.setdefault(row.student_id, row)
+    peak = activity.languages[language]['peak']
+    ordered = sorted(latest.values(), key=lambda row: (-row.progress, row.started_at))
     name_counts = Counter(
         (row.student.display_name or '').strip()
-        for row in entries.values()
+        for row in ordered
         if (row.student.display_name or '').strip()
     )
     output = []
     previous = None
-    for index, row in enumerate(entries.values(), 1):
+    for index, row in enumerate(ordered, 1):
         if row.progress != previous:
             rank = index
         previous = row.progress

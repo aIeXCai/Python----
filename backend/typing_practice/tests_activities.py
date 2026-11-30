@@ -224,6 +224,28 @@ class TypingActivityTests(APITestCase):
             self.assertIsNone(TypingAttempt.objects.get(pk=attempt_id).active_student_id)
         self.assertNotEqual(second['id'], attempt_id)
 
+    def test_board_shows_current_round_not_personal_best(self):
+        """榜单只认本局：结算后停在最终值，重开一局立刻回到新局进度。"""
+        activity = self.publish().data['id']
+        self.client.force_authenticate(self.alice)
+        first = self.start(self.alice, activity).data
+        text = ''.join(first['article']['paragraphs'])[:12]
+        url = f"/api/typing/attempts/{first['id']}/sync/"
+        self.assertEqual(self.client.post(
+            url, {'seq': 1, 'segments': [{'text': text, 'first': text}]}, format='json',
+        ).status_code, 200)
+        board = f'/api/typing/activities/{activity}/leaderboard/?language=zh'
+        reached = self.client.get(board).data[0]['progress']
+        self.assertGreater(reached, 0)
+        with patch('typing_practice.workspace.timezone.now',
+                   return_value=first['deadline_at'] + timedelta(seconds=1)):
+            settled = self.client.post(url, {'seq': 2, 'segments': [{'text': text, 'first': text}]}, format='json')
+        self.assertIsNotNone(settled.data['result'])
+        self.assertAlmostEqual(self.client.get(board).data[0]['progress'], reached, places=9)
+        second = self.start(self.alice, activity).data
+        self.assertNotEqual(second['id'], first['id'])
+        self.assertEqual(self.client.get(board).data[0]['progress'], 0)
+
     def test_finishing_single_article_settles_early_with_actual_speed(self):
         activity = self.publish().data['id']
         started = self.start(self.alice, activity).data
