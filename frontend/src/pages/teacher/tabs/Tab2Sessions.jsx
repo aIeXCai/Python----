@@ -476,7 +476,7 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }} onClick={() => setSModal({ open: false, mode: 'create', data: null })}>
-      <div style={{ background: 'white', borderRadius: 16, padding: '28px', maxWidth: 520, width: '100%', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }} onClick={e => e.stopPropagation()}>
+      <div style={{ background: 'white', borderRadius: 16, padding: '28px', maxWidth: 520, width: '100%', maxHeight: 'calc(100vh - 40px)', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }} onClick={e => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
           <h2 style={{ fontSize: 17, fontWeight: 700, color: '#333', margin: 0 }}>
             {sModal.mode === 'edit' ? '编辑小测' : '新建小测'}
