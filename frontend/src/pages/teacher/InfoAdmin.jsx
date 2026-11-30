@@ -377,7 +377,7 @@ export default function InfoAdmin() {
       name: '', grade: grade || unitGradeFilter, units: [], duration: 30, question_count: 10,
       difficulty_ratio: { easy: 10 }, visible_classes: [],
       choice_points: 0, operation_points: 0,
-      hex_enabled: true, hex_gold_rate: 33, hex_purple_rate: 17, hex_disabled_cards: [],
+      hex_enabled: true, hex_repeat_draw: false, hex_gold_rate: 33, hex_purple_rate: 17, hex_disabled_cards: [],
       operation_questions: [],
     })
     setSMsg({ type: '', text: '' })
@@ -397,6 +397,7 @@ export default function InfoAdmin() {
       choice_points: Number.isFinite(s.choice_points) ? s.choice_points : 0,
       operation_points: Number.isFinite(s.operation_points) ? s.operation_points : 0,
       hex_enabled: s.hex_enabled !== false,
+      hex_repeat_draw: s.hex_repeat_draw === true,
       hex_gold_rate: Number.isFinite(s.hex_gold_rate) ? s.hex_gold_rate : 33,
       hex_purple_rate: Number.isFinite(s.hex_purple_rate) ? s.hex_purple_rate : 17,
       hex_disabled_cards: s.hex_disabled_cards || [],
@@ -424,6 +425,7 @@ export default function InfoAdmin() {
         visible_grades:   sForm.grade ? [sForm.grade] : [],
         visible_classes:  sForm.visible_classes || [],
         hex_enabled:        sForm.hex_enabled !== false,
+        hex_repeat_draw:    sForm.hex_repeat_draw === true,
         hex_gold_rate:      Number.isFinite(sForm.hex_gold_rate) ? sForm.hex_gold_rate : 33,
         hex_purple_rate:    Number.isFinite(sForm.hex_purple_rate) ? sForm.hex_purple_rate : 17,
         hex_disabled_cards: sForm.hex_disabled_cards || [],

@@ -21,12 +21,37 @@ const usage = {
   prism_fivefold: '只计算抽中这张卡的那次成绩，之后重做提分不会补发这笔奖励。',
   prism_rescue: '按题号顺序挽救最多三道已答错的题，未作答题不参加。交卷后可查看被挽救的题。',
   prism_class_joy: '你有效交卷后领取奖励。其他同班同学先交或后交都可领取 20 积分，每人每场一次。',
+  death_immunity: '交卷时自动救回题号最前的一道答错题。留空的题不享受豁免，错题解析仍可回看。',
+  easy_buffer: '交卷时自动给题号最前的一道答错易题补一半题分，最多补 5 分。',
+  last_question_bonus: '只要最后一道题答对就加分，答题顺序随意。最终成绩封顶 100。',
+  streak_bonus: '按题号顺序连续三道答对即触发，一场只加一次。',
+  pass_supply: '原始分达到 60 就发积分，与常规小测积分分开记账。',
+  eighty_catch: '原始分达到 80 就发积分。差一点到 80 时这张卡帮不上，它只奖不补。',
+  mid_hard_bounty: '本卷至少答对一道中题或难题才有积分。只易题的卷子不会抽到这张卡。',
+  wrong_refund: '按交卷时的错题数算，每错一题返 5 积分，最多 25。留空不算错题。',
+  redraw_gift: '抽到即返还 100 积分，并留一次免费刷新。换卡按钮会变成「免费刷新一次」。',
+  hourglass: '抽中后自动加到倒计时，答题页显示的时间已包含这部分。',
+  single_mine: '翻到想用的题，点「排除一个选项」。只有一次机会，用掉就没了。',
+  spot_check: '翻到一道已作答的题，点「核验本题」。只告诉你对不对，不说正确选项。',
+  easy_swap_gold: '选一道易题换成本单元没出现过的备用易题，题号和分值不变，已选答案会清空。',
+  double_points: '按本次最终分翻倍发放，最多 200 积分。与常规小测积分分开记账。',
+  finish_medal: '要在原定时间的八成以内交卷，且原始分达到 80，两个条件都满足才发 50 积分。',
+  gut_feeling: '每道题里文字最长的那个选项会挂一枚「语感标」。它和正确答案没有任何关系，纯属好玩。',
+  gold_numbers: '只改了题号的样式，已答、未答、当前题仍然分得清。',
+  lucky_number: '这个数字是抽到这枚卡时随机定下的，刷新页面也不会变。它不兑奖，也不加任何效果。',
+  confetti: '交卷后成绩页会放一小簇金色礼花，看完就散。',
+  gold_seal: '成绩页的分数旁会多一枚「已完成」金印，只做装饰。',
+  energy_bar: '顶部进度条换成金色能量条，进度仍按你翻到第几页算。',
+  slip: '每次点选项时按钮会先躲开，最多躲 3 次，躲完再点就能正常选中。刷新页面会重置次数，不会影响交卷。',
+  wrong_shuffle: '答题时每 10 秒会把当前这道题换成本单元一道没出现过的新题，全场最多 8 次、同一题最多 3 次。被换掉的题已选答案会清空。',
+  question_sea: '抽到时试卷末尾直接多出几道题，这些题不占卷面分，答对一道额外加 4 分，总分仍然封顶 100。',
 }
 
-export default function HexCardDetails({ card, meta }) {
+export default function HexCardDetails({ card, meta, params = {} }) {
   const dialog = useRef(null)
   const titleId = useId()
   const effectId = useId()
+  const luckyNumber = card.id === 'lucky_number' ? params.lucky_number : null
   const instructions = usage[card.id]
     || (['violet_gift', 'easy_mastery', 'elite_bounty', 'prism_jackpot', 'prism_perfect'].includes(card.id)
       ? '完成有效交卷后结算，可在成绩页查看是否生效。'
@@ -50,6 +75,9 @@ export default function HexCardDetails({ card, meta }) {
         <span className="hex-card-details-tier" style={{ background: meta.bg, color: meta.text }}>{meta.label}海克斯</span>
         <h2 id={titleId}>{card.name}</h2>
         <p id={effectId}>{card.effect}</p>
+        {luckyNumber != null && (
+          <p className="hex-lucky-number">你的今日幸运数字：<strong>{luckyNumber}</strong></p>
+        )}
         {instructions && <p>{instructions}</p>}
         <form method="dialog">
           <button type="submit" className="btn btn-primary">关闭说明</button>

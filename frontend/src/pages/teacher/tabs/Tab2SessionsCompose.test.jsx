@@ -206,3 +206,30 @@ describe('组卷弹窗 · 分值设置', () => {
     expect(screen.getByLabelText('操作题总分').disabled).toBe(false)
   })
 })
+
+describe('组卷弹窗 · 海克斯重复抽取开关', () => {
+  it('默认不勾选，勾选后表单记录为 true', async () => {
+    const user = userEvent.setup()
+    render(<Harness questionCount={10} />)
+    await user.click(screen.getByRole('button', { name: /海克斯抽卡/ }))
+
+    const box = screen.getByLabelText(/允许重复抽取海克斯/)
+    expect(box.checked).toBe(false)
+    await user.click(box)
+    expect(box.checked).toBe(true)
+    expect(screen.getByText(/每次重做都会重新抽 1 张/)).toBeTruthy()
+  })
+
+  it('关掉「启用海克斯」后重复抽取也不可勾选', async () => {
+    const user = userEvent.setup()
+    render(<Harness questionCount={10} />)
+    await user.click(screen.getByRole('button', { name: /海克斯抽卡/ }))
+
+    const box = screen.getByLabelText(/允许重复抽取海克斯/)
+    await user.click(box)
+    expect(box.checked).toBe(true)
+
+    await user.click(screen.getByLabelText(/启用海克斯$/))
+    expect(box.disabled).toBe(true)
+  })
+})

@@ -581,7 +581,7 @@ class QuizSessionSerializer(serializers.ModelSerializer):
             'choice_points', 'operation_points', 'paper_points',
             'difficulty_ratio', 'time_limit',
             'status', 'is_visible', 'visible_grades', 'visible_classes', 'submission_count',
-            'hex_enabled', 'hex_gold_rate', 'hex_purple_rate', 'hex_disabled_cards',
+            'hex_enabled', 'hex_repeat_draw', 'hex_gold_rate', 'hex_purple_rate', 'hex_disabled_cards',
             'opened_at', 'closed_at', 'archived_at',
             'created_at', 'updated_at'
         ]
@@ -681,6 +681,8 @@ class QuizSessionCreateSerializer(serializers.Serializer):
     )  # [] = 所选年级全部班级
     # ── 海克斯 ──
     hex_enabled        = serializers.BooleanField(default=True)
+    # 默认关闭：只在首次作答抽卡，并在首答前问一次是否注入。
+    hex_repeat_draw    = serializers.BooleanField(default=False)
     hex_gold_rate      = serializers.IntegerField(min_value=0, max_value=NORMAL_RATE_TOTAL, default=DEFAULT_GOLD_RATE)
     hex_purple_rate    = serializers.IntegerField(min_value=0, max_value=NORMAL_RATE_TOTAL, default=DEFAULT_PURPLE_RATE)
     hex_disabled_cards = serializers.ListField(
@@ -728,6 +730,9 @@ class QuizSessionCreateSerializer(serializers.Serializer):
                 attrs['choice_points'] = self.instance.choice_points
             if 'operation_points' not in self.initial_data:
                 attrs['operation_points'] = self.instance.operation_points
+            # 只改标题之类的 PUT 不该把「重做也抽」悄悄关掉
+            if 'hex_repeat_draw' not in self.initial_data:
+                attrs['hex_repeat_draw'] = self.instance.hex_repeat_draw
 
         num_questions = attrs.get('num_questions') or 0
         operation_ids = attrs.get('operation_questions') or []
@@ -890,3 +895,10 @@ class QuizHexActionSerializer(serializers.Serializer):
 
 class QuizAttemptResetSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=300, allow_blank=False, trim_whitespace=True)
+
+
+class QuizHexShuffleSerializer(serializers.Serializer):
+    """「错题洗牌」自动换题：前端告诉后端当前正在看第几题。"""
+
+    attempt_id = serializers.IntegerField(min_value=1)
+    position = serializers.IntegerField(min_value=1)

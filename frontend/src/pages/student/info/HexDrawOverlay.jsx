@@ -170,7 +170,9 @@ function CardReveal({ card, meta, redraw, onAccept, accepting, onRedraw, redrawi
             >
               {redrawing
                 ? '刷新中…'
-                : `${redraw?.coupon_available ? '用券，' : ''}花 ${formatPoints(redraw?.cost ?? 100)} 积分刷新`}
+                : redraw?.free_available
+                  ? '免费刷新一次'
+                  : `${redraw?.coupon_available ? '用券，' : ''}花 ${formatPoints(redraw?.cost ?? 100)} 积分刷新`}
             </button>
             {redraw?.balance != null && (
               <p className="hex-points-balance" id="hex-points-balance">

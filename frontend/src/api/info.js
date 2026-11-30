@@ -131,6 +131,20 @@ export async function getInfoQuizHexState(sessionId) {
   return parseJsonResponse(res)
 }
 
+/**
+ * 「错题洗牌」：把当前正在看的题换成一道新题。
+ * 自动触发，冷却中/次数用尽/没有备用题都会返回 200 + replaced=false。
+ * POST /api/info/quizzes/:id/hex/shuffle/
+ */
+export async function shuffleInfoQuizHex(sessionId, payload) {
+  const res = await fetch(`${API_BASE}/info/quizzes/${sessionId}/hex/shuffle/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeadersObj() },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonResponse(res)
+}
+
 export async function useInfoQuizHex(sessionId, payload) {
   const res = await fetch(`${API_BASE}/info/quizzes/${sessionId}/hex/use/`, {
     method: 'POST',

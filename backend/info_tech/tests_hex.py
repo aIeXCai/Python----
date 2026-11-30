@@ -16,7 +16,13 @@ from points.models import PointsLedger, PointsReason
 from points.services import award_points
 
 from .hex_cards import HEX_CARDS, HEX_CARDS_BY_ID, RARITY_ORDER, normalize_rates
-from .hex_rewards import CLASSMATE_REWARD, PERSONAL_REWARD, PURPLE_REWARD, self_improvement_target
+from .hex_rewards import (
+    CLASSMATE_REWARD,
+    GOLD_REWARD,
+    PERSONAL_REWARD,
+    PURPLE_REWARD,
+    self_improvement_target,
+)
 from .hex_services import _pick_rarity, available_cards
 from .models import HexEvent, HexRedrawCoupon, Question, QuizSession, QuizSubmission, Unit
 
@@ -187,9 +193,14 @@ class HexDrawTests(HexQuizMixin, APITestCase):
         self.assertEqual(response.json()['hex']['card']['id'], 'death_immunity')
 
     def test_unimplemented_cards_are_not_drawable(self):
-        # 只剩一张未实现的卡可用 → 抽卡池为空
-        self.only_allow('god_view')
-        response = self.draw()
+        # 卡池已全部实现，这里临时把一张卡标成未实现，验证抽卡仍会过滤掉它
+        card = HEX_CARDS_BY_ID['wrong_shuffle']
+        card['implemented'] = False
+        try:
+            self.only_allow('wrong_shuffle')
+            response = self.draw()
+        finally:
+            card['implemented'] = True
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()['code'], 'hex_pool_empty')
 
@@ -432,6 +443,63 @@ class HexOptInTests(HexQuizMixin, APITestCase):
         self.assertEqual(response.status_code, 409)
 
 
+class HexRepeatDrawTests(HexQuizMixin, APITestCase):
+    """场次开关「允许重复抽取海克斯」：默认关，打开后每次作答都抽、不再问注入。"""
+
+    def setUp(self):
+        self.attempt = setup_hex_quiz(self)
+        self.session.hex_repeat_draw = True
+        self.session.save(update_fields=['hex_repeat_draw'])
+
+    def test_first_attempt_skips_the_opt_in_dialog(self):
+        hex_state = self.hex_state()
+        self.assertTrue(hex_state['enabled'])
+        self.assertTrue(hex_state['repeat_draw'])
+        self.assertFalse(hex_state['asks_opt_in'])
+        self.assertFalse(hex_state['choice_required'])
+        self.assertTrue(hex_state['opted_in'])
+        self.assertIsNone(hex_state['card'])
+
+        drawn = self.draw()
+        self.assertEqual(drawn.status_code, 201)
+        self.assertTrue(drawn.json()['hex']['card'])
+
+    def test_opt_in_endpoint_is_a_noop_and_does_not_record_a_choice(self):
+        response = self.opt_in(False)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()['hex']['choice_required'])
+        self.assertIsNone(QuizSubmission.objects.get(pk=self.attempt.pk).hex_opt_in)
+        # 没记录成「拒绝」，所以照样能抽
+        self.assertEqual(self.draw().status_code, 201)
+
+    def test_retry_draws_a_fresh_card(self):
+        self.assertEqual(self.draw().status_code, 201)
+        self.submit()
+        self.start_retry()
+
+        hex_state = self.hex_state()
+        self.assertTrue(hex_state['enabled'])
+        self.assertFalse(hex_state['first_attempt'])
+        self.assertFalse(hex_state['choice_required'])
+        self.assertIsNone(hex_state['card'])
+
+        drawn = self.draw()
+        self.assertEqual(drawn.status_code, 201)
+        self.assertTrue(drawn.json()['hex']['card'])
+
+    def test_switch_off_keeps_the_old_first_attempt_only_rule(self):
+        self.session.hex_repeat_draw = False
+        self.session.save(update_fields=['hex_repeat_draw'])
+        self.attempt.hex_opt_in = True
+        self.attempt.save(update_fields=['hex_opt_in'])
+        self.draw()
+        self.submit()
+        self.start_retry()
+
+        self.assertFalse(self.hex_state()['enabled'])
+        self.assertEqual(self.draw().json()['code'], 'hex_first_attempt_only')
+
+
 class HexSettlementFixture(APITestCase):
     def setUp(self):
         self.teacher = make_teacher()
@@ -518,10 +586,23 @@ class HexSettlementTests(HexSettlementFixture):
         self.assertEqual(attempt.raw_score, 90.0)
         self.assertEqual(attempt.correct_count, 10)
 
-    def test_death_immunity_does_not_save_two_wrong(self):
+    def test_death_immunity_rescues_only_the_first_wrong_question(self):
+        """牌库 PRD 口径：救题号最前的一道错题，不是把整卷拉满。错 2 题 80 → 90。"""
         self.set_card('death_immunity')
         response = self.submit(self.answers(wrong=2))
+        self.assertEqual(response.json()['score'], 90.0)
+        attempt = QuizSubmission.objects.get(pk=self.attempt.pk)
+        self.assertEqual(attempt.raw_score, 80.0)
+        self.assertEqual(attempt.correct_count, 9)
+
+    def test_death_immunity_matches_prd_example_seventy_to_eighty(self):
+        """PRD 例子：10 题等分卷答对 7 题，原始分 70，最终分 80。"""
+        self.set_card('death_immunity')
+        response = self.submit(self.answers(wrong=3))
         self.assertEqual(response.json()['score'], 80.0)
+        attempt = QuizSubmission.objects.get(pk=self.attempt.pk)
+        self.assertEqual(attempt.raw_score, 70.0)
+        self.assertEqual(attempt.correct_count, 8)
 
     def test_gale_multiplies_and_caps_score(self):
         self.set_card('gale', {'time_factor': 0.5, 'score_multiplier': 1.5})
@@ -1072,3 +1153,539 @@ class FinalPurpleTests(HexSettlementFixture):
         self.assertEqual(coupon.consumed_attempt.session_id, other.pk)
         second = self.client.post(url, {'refresh': True}, format='json', **auth(self.student)).json()
         self.assertEqual(second['hex']['redraw']['balance'], '0.0')
+
+
+class GoldUsefulSettlementTests(HexSettlementFixture):
+    """金色「很有用」：4 张改分卡 + 6 张积分卡（牌库 PRD 2026-11-25 定稿）。"""
+
+    def gold_points(self):
+        return sum(
+            Decimal(value) for value in PointsLedger.objects.filter(
+                user=self.student, reason=PointsReason.HEX_REWARD,
+                source_type=GOLD_REWARD,
+            ).values_list('delta', flat=True)
+        )
+
+    def mark_difficulty(self, index, difficulty):
+        snapshot = self.attempt.snapshot_json
+        snapshot['questions'][index]['difficulty'] = difficulty
+        self.attempt.snapshot_json = snapshot
+        self.attempt.save(update_fields=['snapshot_json'])
+
+    # ── 改分卡 ────────────────────────────────────────────────────────────
+    def test_easy_buffer_adds_half_question_capped_at_five(self):
+        self.set_card('easy_buffer')
+        response = self.submit(self.answers(wrong=1))
+        # 90 + 10×0.5 = 95，未触及 5 分上限
+        self.assertEqual(response.json()['score'], 95.0)
+
+    def test_easy_buffer_never_adds_more_than_five(self):
+        """单题分值再大也只补 5 分：上限按卷面 5% 计，不是按题分一半。"""
+        snapshot = self.attempt.snapshot_json
+        for index, item in enumerate(snapshot['questions']):
+            item['points'] = 40 if index == 0 else 60 / 9
+        self.attempt.snapshot_json = snapshot
+        self.attempt.save(update_fields=['snapshot_json'])
+        self.set_card('easy_buffer')
+        # 只错那道 40 分的大题：原始分 60，补 min(20, 5) = 5
+        self.assertEqual(self.submit(self.answers(wrong=1)).json()['score'], 65.0)
+
+    def test_last_question_bonus_counts_the_final_position(self):
+        self.set_card('last_question_bonus')
+        # 前 5 题错、后 5 题对：50 + 10 = 60
+        self.assertEqual(self.submit(self.answers(wrong=5)).json()['score'], 60.0)
+
+    def test_last_question_bonus_ignores_wrong_last_question(self):
+        self.set_card('last_question_bonus')
+        items = self.attempt.snapshot_json['questions']
+        answers = {item['item_id']: item['correct_option'] for item in items}
+        last = items[-1]
+        answers[last['item_id']] = next(
+            letter for letter in 'ABCD' if letter != last['correct_option']
+        )
+        self.assertEqual(self.submit(answers).json()['score'], 90.0)
+
+    def test_streak_bonus_needs_three_in_a_row(self):
+        self.set_card('streak_bonus')
+        # 前 4 题错，从第 5 题起连续 6 题对：60 + 5 = 65
+        self.assertEqual(self.submit(self.answers(wrong=4)).json()['score'], 65.0)
+
+    def test_streak_bonus_does_not_fire_when_broken(self):
+        self.set_card('streak_bonus')
+        items = self.attempt.snapshot_json['questions']
+        answers = {item['item_id']: item['correct_option'] for item in items}
+        # 每隔一题错一题，最长连对只有 1
+        for index in range(0, len(items), 2):
+            item = items[index]
+            answers[item['item_id']] = next(
+                letter for letter in 'ABCD' if letter != item['correct_option']
+            )
+        self.assertEqual(self.submit(answers).json()['score'], 50.0)
+
+    # ── 积分卡 ────────────────────────────────────────────────────────────
+    def test_pass_supply_pays_at_sixty(self):
+        self.set_card('pass_supply')
+        response = self.submit(self.answers(wrong=4))
+        self.assertEqual(response.json()['score'], 60.0)
+        self.assertEqual(self.gold_points(), Decimal('25'))
+
+    def test_pass_supply_skips_below_sixty(self):
+        self.set_card('pass_supply')
+        self.submit(self.answers(wrong=5))
+        self.assertEqual(self.gold_points(), Decimal('0'))
+
+    def test_eighty_catch_pays_at_eighty(self):
+        self.set_card('eighty_catch')
+        self.submit(self.answers(wrong=2))
+        self.assertEqual(self.gold_points(), Decimal('45'))
+
+    def test_mid_hard_bounty_needs_a_correct_hard_question(self):
+        self.set_card('mid_hard_bounty')
+        self.mark_difficulty(0, 'hard')
+        self.submit(self.answers(wrong=0))
+        self.assertEqual(self.gold_points(), Decimal('35'))
+
+    def test_mid_hard_bounty_skips_when_challenge_question_is_wrong(self):
+        self.set_card('mid_hard_bounty')
+        self.mark_difficulty(0, 'hard')
+        # 只把难题答错，其余全对
+        self.submit(self.answers(wrong=1))
+        self.assertEqual(self.gold_points(), Decimal('0'))
+
+    def test_wrong_refund_pays_five_per_wrong_question(self):
+        self.set_card('wrong_refund')
+        self.submit(self.answers(wrong=3))
+        self.assertEqual(self.gold_points(), Decimal('15'))
+
+    def test_wrong_refund_caps_at_twenty_five(self):
+        self.set_card('wrong_refund')
+        self.submit(self.answers(wrong=6))
+        self.assertEqual(self.gold_points(), Decimal('25'))
+
+    def test_wrong_refund_does_not_count_blank_answers(self):
+        self.set_card('wrong_refund')
+        answers = self.answers(wrong=0)
+        for item in self.attempt.snapshot_json['questions'][:4]:
+            answers.pop(item['item_id'], None)
+        self.submit(answers)
+        self.assertEqual(self.gold_points(), Decimal('0'))
+
+    def test_double_points_doubles_the_final_score(self):
+        self.set_card('double_points')
+        self.submit(self.answers(wrong=2))
+        # 80 × 2 = 160
+        self.assertEqual(self.gold_points(), Decimal('160'))
+
+    def test_double_points_caps_at_two_hundred(self):
+        self.set_card('double_points')
+        self.submit(self.answers(wrong=0))
+        self.assertEqual(self.gold_points(), Decimal('200'))
+
+    def test_finish_medal_pays_when_fast_and_above_eighty(self):
+        self.set_card('finish_medal')
+        self.submit(self.answers(wrong=0))
+        self.assertEqual(self.gold_points(), Decimal('50'))
+
+    def test_finish_medal_skips_when_submitted_late(self):
+        self.set_card('finish_medal')
+        # 20 分钟小测的第 80% 是 16 分钟，这里改成 18 分钟才交
+        self.attempt.started_at = timezone.now() - timedelta(minutes=18)
+        self.attempt.save(update_fields=['started_at'])
+        self.submit(self.answers(wrong=0))
+        self.assertEqual(self.gold_points(), Decimal('0'))
+
+
+class GoldUsefulDrawTests(HexQuizMixin, HexSettlementFixture):
+    """需要走抽卡路径的两张：加时沙漏、换卡回礼。"""
+
+    def test_hourglass_adds_capped_sixty_seconds(self):
+        self.only_allow('hourglass')
+        before = QuizSubmission.objects.get(pk=self.attempt.pk).deadline_at
+        response = self.draw()
+        self.assertEqual(response.status_code, 201)
+        after = QuizSubmission.objects.get(pk=self.attempt.pk).deadline_at
+        # 20 分钟 × 15% = 180 秒，被 60 秒上限截住
+        self.assertAlmostEqual((after - before).total_seconds(), 60, delta=2)
+
+    def test_redraw_gift_refunds_points_and_grants_a_free_redraw(self):
+        from points.services import balance_for
+
+        self.only_allow('redraw_gift', 'freeze')
+        award_points(self.student, 200, reason=PointsReason.TEACHER_ADJUST)
+        first = self.draw().json()
+        self.assertEqual(first['hex']['card']['id'], 'freeze')
+
+        gift = self.draw(refresh=True).json()
+        self.assertEqual(gift['hex']['card']['id'], 'redraw_gift')
+        self.assertEqual(gift['hex']['redraw']['cost'], 0)
+        self.assertTrue(gift['hex']['redraw']['free_available'])
+        # 花 100 又退 100，余额没变
+        self.assertEqual(balance_for(self.student), Decimal('200'))
+
+        free = self.draw(refresh=True).json()
+        self.assertEqual(free['hex']['card']['id'], 'freeze')
+        self.assertEqual(balance_for(self.student), Decimal('200'))
+
+    def test_redraw_gift_is_not_offered_on_the_first_free_draw(self):
+        self.only_allow('redraw_gift')
+        response = self.draw()
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()['code'], 'hex_pool_empty')
+
+
+class GoldInteractiveTests(HexSettlementFixture):
+    """单题排雷、定点复核、熟题换挡。"""
+
+    @property
+    def items(self):
+        return self.attempt.snapshot_json['questions']
+
+    def request_payload(self, **kwargs):
+        self.attempt.refresh_from_db()
+        return {'attempt_id': self.attempt.pk, 'revision': self.attempt.answer_revision, **kwargs}
+
+    def save(self, answers, **kwargs):
+        return self.client.put(
+            f'/api/info/quizzes/{self.session.pk}/attempt/answers/',
+            self.request_payload(answers=answers, **kwargs), format='json', **auth(self.student),
+        )
+
+    def use(self, *item_ids):
+        return self.client.post(
+            f'/api/info/quizzes/{self.session.pk}/hex/use/',
+            self.request_payload(item_ids=list(item_ids)), format='json', **auth(self.student),
+        )
+
+    def add_spares(self, count=3):
+        for index in range(count):
+            Question.objects.create(
+                unit=self.unit, difficulty='easy', category='基础',
+                text=f'备用{index}', answer='A', explanation='',
+                option_a='甲', option_b='乙', option_c='丙', option_d='丁',
+            )
+
+    def test_single_mine_excludes_one_option_and_uses_up(self):
+        self.set_card('single_mine')
+        first = self.use(self.items[0]['item_id'])
+        self.assertEqual(first.status_code, 200)
+        excluded = first.json()['hex']['effects']['interaction']['excluded_options']
+        self.assertEqual(len(excluded[self.items[0]['item_id']]), 1)
+        self.assertNotIn(
+            self.items[0]['correct_option'], excluded[self.items[0]['item_id']],
+        )
+        # 只有一次机会
+        self.assertEqual(self.use(self.items[1]['item_id']).status_code, 409)
+
+    def test_spot_check_tells_right_or_wrong_without_the_answer(self):
+        self.set_card('spot_check')
+        target = self.items[0]['item_id']
+        self.save({target: self.items[0]['correct_option']})
+        body = self.use(target).json()
+        check = body['hex']['effects']['interaction']['spot_check']
+        self.assertEqual(check['item_id'], target)
+        self.assertTrue(check['correct'])
+        self.assertNotIn('correct_option', str(check))
+
+    def test_spot_check_flags_a_wrong_answer(self):
+        self.set_card('spot_check')
+        target = self.items[0]['item_id']
+        wrong = next(letter for letter in 'ABCD' if letter != self.items[0]['correct_option'])
+        self.save({target: wrong})
+        body = self.use(target).json()
+        self.assertFalse(body['hex']['effects']['interaction']['spot_check']['correct'])
+
+    def test_spot_check_requires_an_answer(self):
+        self.set_card('spot_check')
+        self.assertEqual(self.use(self.items[0]['item_id']).status_code, 400)
+
+    def test_easy_swap_gold_replaces_one_easy_question(self):
+        self.add_spares()
+        self.set_card('easy_swap_gold')
+        target = self.items[0]['item_id']
+        response = self.use(target)
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['hex']['effects']['interaction']['replaced_positions'], [1])
+        self.assertEqual(len(body['questions']), 10)
+        # 换进来的题占了原位置，且原答案被清空
+        self.assertEqual(body['questions'][0]['position'], 1)
+        self.assertNotIn(target, body['saved_answers'])
+
+    def test_single_mine_never_excludes_the_selected_answer(self):
+        self.set_card('single_mine')
+        target = self.items[0]
+        wrong = next(letter for letter in 'ABCD' if letter != target['correct_option'])
+        self.save({target['item_id']: wrong})
+        body = self.use(target['item_id']).json()
+        excluded = body['hex']['effects']['interaction']['excluded_options'][target['item_id']]
+        self.assertNotIn(wrong, excluded)
+
+
+class GoldMehCardTests(HexQuizMixin, APITestCase):
+    """金色「完全鸡肋」6 张：能抽到、只改表现、不动分数与积分。"""
+
+    MEH_IDS = ['gut_feeling', 'gold_numbers', 'lucky_number', 'confetti', 'gold_seal', 'energy_bar']
+
+    def setUp(self):
+        self.attempt = setup_hex_quiz(self)
+        self.attempt.hex_opt_in = True
+        self.attempt.save(update_fields=['hex_opt_in'])
+
+    def test_six_meh_cards_are_defined_and_drawable(self):
+        from .hex_cards import GOLD_TIER_MEH, HEX_CARDS_BY_ID, drawable_cards
+
+        for card_id in self.MEH_IDS:
+            card = HEX_CARDS_BY_ID[card_id]
+            self.assertEqual(card['rarity'], 'gold', card_id)
+            self.assertEqual(card['tier'], GOLD_TIER_MEH, card_id)
+            self.assertTrue(card['implemented'], card_id)
+        drawable = {card['id'] for card in drawable_cards()}
+        self.assertLessEqual(set(self.MEH_IDS), drawable)
+
+    def test_meh_group_gets_ten_percent_of_gold(self):
+        from .hex_cards import gold_tier_weights
+
+        # 「有点用」还没开发，它的 35% 让给其余两组：55/65 与 10/65
+        weights = gold_tier_weights({'useful', 'meh'})
+        self.assertAlmostEqual(weights['useful'], 55 / 65, places=6)
+        self.assertAlmostEqual(weights['meh'], 10 / 65, places=6)
+        self.assertNotIn('soso', weights)
+
+    def test_lucky_number_is_fixed_when_drawn(self):
+        self.only_allow('lucky_number')
+        drawn = self.draw()
+        self.assertEqual(drawn.status_code, 201)
+        self.assertEqual(drawn.json()['hex']['card']['id'], 'lucky_number')
+
+        number = drawn.json()['hex']['effects']['params']['lucky_number']
+        self.assertIsInstance(number, int)
+        self.assertGreaterEqual(number, 1)
+        self.assertLessEqual(number, 99)
+        # 刷新页面重读状态，数字不能变
+        self.assertEqual(self.hex_state()['effects']['params']['lucky_number'], number)
+
+    def test_meh_card_does_not_change_score_or_points(self):
+        self.only_allow('energy_bar')
+        self.assertEqual(self.draw().json()['hex']['card']['id'], 'energy_bar')
+        self.submit()
+
+        attempt = QuizSubmission.objects.get(pk=self.attempt.pk)
+        self.assertEqual(attempt.status, QuizSubmission.STATUS_SUBMITTED)
+        self.assertEqual(attempt.hex_card, 'energy_bar')
+        self.assertEqual(attempt.raw_score, 0.0)
+        self.assertEqual(attempt.score, 0.0)
+        self.assertFalse(
+            PointsLedger.objects.filter(
+                user=self.student, reason=PointsReason.HEX_REWARD, source_type=GOLD_REWARD,
+            ).exists()
+        )
+
+
+class GrayReshapeCardTests(HexQuizMixin, APITestCase):
+    """灰色三张：手滑、错题洗牌、题海无边（前两张之前是空卡 / 不可抽）。"""
+
+    def setUp(self):
+        self.attempt = setup_hex_quiz(self)
+        self.attempt.hex_opt_in = True
+        self.attempt.save(update_fields=['hex_opt_in'])
+
+    # ── 工具 ──────────────────────────────────────────────────────────────
+
+    def snapshot_items(self):
+        self.attempt.refresh_from_db()
+        return self.attempt.snapshot_json['questions']
+
+    def answers(self, wrong_positions=()):
+        """按快照的 correct_option 造一份全对答案，指定题号改成错答。"""
+        payload = {}
+        for item in self.snapshot_items():
+            letter = item['correct_option']
+            if item['position'] in wrong_positions:
+                letter = next(option for option in 'ABCD' if option != letter)
+            payload[item['item_id']] = letter
+        return payload
+
+    def submit_answers(self, answers):
+        self.attempt.refresh_from_db()
+        return self.client.post(
+            f'/api/info/quizzes/{self.session.pk}/attempt/submit/',
+            {
+                'attempt_id': self.attempt.pk,
+                'revision': self.attempt.answer_revision,
+                'answers': answers,
+            },
+            format='json',
+            **auth(self.student),
+        )
+
+    def shuffle(self, position=1):
+        return self.client.post(
+            f'/api/info/quizzes/{self.session.pk}/hex/shuffle/',
+            {'attempt_id': self.attempt.pk, 'position': position},
+            format='json',
+            **auth(self.student),
+        )
+
+    def rewind_shuffle_clock(self, seconds=11):
+        """把上次洗牌时间往前拨，绕过 10 秒冷却，便于连续测次数上限。"""
+        self.attempt.refresh_from_db()
+        effects = dict(self.attempt.hex_effects or {})
+        state = dict(effects.get('shuffle') or {})
+        state['last_at'] = (timezone.now() - timedelta(seconds=seconds)).isoformat()
+        effects['shuffle'] = state
+        self.attempt.hex_effects = effects
+        self.attempt.save(update_fields=['hex_effects'])
+
+    def add_spares(self, count=8):
+        """补足备用题：同一题要连换 3 次，题库只有 6 道不够用。"""
+        for index in range(100, 100 + count):
+            Question.objects.create(
+                unit=self.unit, difficulty='easy', category='基础',
+                text=f'备用题目{index}', answer='A', explanation='',
+                option_a='正确', option_b='错误B', option_c='错误C', option_d='错误D',
+            )
+
+    # ── 卡池 ──────────────────────────────────────────────────────────────
+
+    def test_three_cards_are_defined_and_drawable(self):
+        from .hex_cards import drawable_cards
+
+        drawable = {card['id'] for card in drawable_cards()}
+        for card_id in ('slip', 'wrong_shuffle', 'question_sea'):
+            card = HEX_CARDS_BY_ID[card_id]
+            self.assertEqual(card['rarity'], 'gray', card_id)
+            self.assertTrue(card['implemented'], card_id)
+            self.assertIn(card_id, drawable)
+
+    # ── 题海无边 ──────────────────────────────────────────────────────────
+
+    def test_question_sea_appends_spare_questions_as_bonus(self):
+        self.only_allow('question_sea')
+        drawn = self.draw()
+        self.assertEqual(drawn.status_code, 201)
+        self.assertEqual(drawn.json()['hex']['card']['id'], 'question_sea')
+
+        items = self.snapshot_items()
+        # 题库 6 道、卷面取 4 道 → 备用只有 2 道，全加进来
+        self.assertEqual(len(items), 6)
+        self.assertEqual(len(drawn.json()['questions']), 6)
+        bonus = [item for item in items if item.get('bonus_only')]
+        self.assertEqual(len(bonus), 2)
+        self.assertTrue(all(item['points'] == 0 for item in bonus))
+        self.assertEqual(
+            set(drawn.json()['hex']['effects']['sea_item_ids']),
+            {item['item_id'] for item in bonus},
+        )
+        # 追加题排在卷尾，题号连续
+        self.assertEqual([item['position'] for item in bonus], [5, 6])
+
+    def test_question_sea_gives_four_points_per_correct_bonus_question(self):
+        self.only_allow('question_sea')
+        self.draw()
+        # 原卷 4 题错 1 题 → 75 分；附加 2 题全对 → +8
+        response = self.submit_answers(self.answers(wrong_positions=(1,)))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['score'], 83.0)
+        attempt = QuizSubmission.objects.get(pk=self.attempt.pk)
+        self.assertEqual(attempt.raw_score, 75.0)
+        self.assertEqual((attempt.hex_effects or {}).get('sea_item_ids') and True, True)
+
+    def test_question_sea_never_pushes_score_over_hundred(self):
+        self.only_allow('question_sea')
+        self.draw()
+        response = self.submit_answers(self.answers())
+        self.assertEqual(response.json()['score'], 100.0)
+
+    # ── 错题洗牌 ──────────────────────────────────────────────────────────
+
+    def test_wrong_shuffle_replaces_current_question_and_clears_answer(self):
+        self.only_allow('wrong_shuffle')
+        drawn = self.draw()
+        self.assertEqual(drawn.json()['hex']['card']['id'], 'wrong_shuffle')
+
+        before = next(item for item in self.snapshot_items() if item['position'] == 1)
+        # 先答这道题，洗牌后答案必须被清掉
+        self.client.put(
+            f'/api/info/quizzes/{self.session.pk}/attempt/answers/',
+            {
+                'attempt_id': self.attempt.pk,
+                'revision': 0,
+                'answers': {before['item_id']: before['correct_option']},
+            },
+            format='json',
+            **auth(self.student),
+        )
+
+        response = self.shuffle(position=1)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload['shuffle']['replaced'])
+        self.assertEqual(payload['shuffle']['used'], 1)
+        self.assertNotIn(before['item_id'], payload['saved_answers'])
+
+        after = next(item for item in self.snapshot_items() if item['position'] == 1)
+        self.assertNotEqual(after['item_id'], before['item_id'])
+        self.assertNotEqual(after['source_question_id'], before['source_question_id'])
+        self.assertEqual(after['points'], before['points'])
+        self.assertEqual(len(payload['questions']), 4)
+
+    def test_wrong_shuffle_enforces_cooldown_and_limits(self):
+        self.add_spares()
+        self.only_allow('wrong_shuffle')
+        self.draw()
+
+        first = self.shuffle().json()['shuffle']
+        self.assertTrue(first['replaced'])
+        # 立刻再请求：冷却中，静默跳过
+        cooled = self.shuffle().json()['shuffle']
+        self.assertFalse(cooled['replaced'])
+        self.assertEqual(cooled['reason'], 'cooldown')
+
+        # 同一题最多换 3 次
+        for _ in range(2):
+            self.rewind_shuffle_clock()
+            self.assertTrue(self.shuffle().json()['shuffle']['replaced'])
+        self.rewind_shuffle_clock()
+        blocked = self.shuffle().json()['shuffle']
+        self.assertFalse(blocked['replaced'])
+        self.assertEqual(blocked['reason'], 'item_limit')
+
+        # 换别的题还能继续，直到全场 8 次用完
+        self.rewind_shuffle_clock()
+        self.assertTrue(self.shuffle(position=2).json()['shuffle']['replaced'])
+        effects = dict(self.attempt.hex_effects or {})
+        effects['shuffle'] = {**(effects.get('shuffle') or {}), 'count': 8}
+        self.attempt.hex_effects = effects
+        self.attempt.save(update_fields=['hex_effects'])
+        self.rewind_shuffle_clock()
+        exhausted = self.shuffle(position=3).json()['shuffle']
+        self.assertFalse(exhausted['replaced'])
+        self.assertEqual(exhausted['reason'], 'exhausted')
+
+    def test_wrong_shuffle_skips_silently_without_spares(self):
+        self.only_allow('wrong_shuffle')
+        self.draw()
+        items = self.snapshot_items()
+        # 把库里其余题全部标成「用过」，备用池就空了
+        effects = dict(self.attempt.hex_effects or {})
+        effects['retired_source_ids'] = list(
+            Question.objects.filter(unit=self.unit).values_list('pk', flat=True)
+        )
+        self.attempt.hex_effects = effects
+        self.attempt.save(update_fields=['hex_effects'])
+
+        response = self.shuffle(position=1)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()['shuffle']
+        self.assertFalse(payload['replaced'])
+        self.assertEqual(payload['reason'], 'no_spares')
+        # 换不了题也不能动原卷
+        self.assertEqual(len(self.snapshot_items()), len(items))
+
+    def test_wrong_shuffle_state_reports_remaining(self):
+        self.only_allow('wrong_shuffle')
+        self.draw()
+        state = self.hex_state()
+        self.assertEqual(state['shuffle']['remaining'], 8)
+        self.shuffle()
+        self.assertEqual(self.hex_state()['shuffle']['remaining'], 7)

@@ -3,9 +3,12 @@ from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .hex_services import HexError, designate_skip, draw_for_student, hex_state, opt_in_for_student
+from .hex_services import (
+    HexError, _rng, designate_skip, draw_for_student, hex_state, opt_in_for_student,
+)
 from .hex_cards import SWAP_CARDS
 from .hex_actions import use_interactive_hex
+from .hex_swaps import shuffle_current_question
 from .models import Question, QuizSession, QuizSubmission
 from .permissions import IsStudent
 from .quiz_services import (
@@ -19,7 +22,7 @@ from .quiz_services import (
     submit_attempt,
 )
 from .quiz_snapshot import result_payload, student_snapshot_questions
-from .serializers import QuizAttemptAnswersSerializer, QuizHexActionSerializer
+from .serializers import QuizAttemptAnswersSerializer, QuizHexActionSerializer, QuizHexShuffleSerializer
 
 
 def quiz_error_response(exc):
@@ -255,13 +258,20 @@ class HexDrawView(APIView):
             attempt, created = draw_for_student(request.user, pk, refresh=refresh)
         except HexError as exc:
             return hex_error_response(exc)
-        return Response({
+        payload = {
             'hex': hex_state(attempt),
             'created': created,
             'deadline_at': attempt.deadline_at,
             'server_time': timezone.now(),
             'remaining_seconds': _remaining_seconds(attempt),
-        }, status=201 if created else 200)
+        }
+        if attempt.hex_card == 'question_sea':
+            # 「题海无边」抽到即加题，前端要立刻拿到加长后的试卷
+            payload.update(
+                questions=student_snapshot_questions(attempt.snapshot_json),
+                saved_answers=attempt.answers,
+            )
+        return Response(payload, status=201 if created else 200)
 
 
 class HexStateView(APIView):
@@ -305,6 +315,60 @@ class HexSkipView(APIView):
             'hex': hex_state(attempt),
             'skip_positions': (attempt.hex_effects or {}).get('skip_positions') or [],
         })
+
+
+class HexShuffleView(APIView):
+    """「错题洗牌」：把当前正在看的那道题换成一道没出过的备用题。
+
+    由前端每 10 秒自动调用；冷却中、次数用尽、没有备用题都返回 200 +
+    replaced=False，不报错，避免自动效果打断学生答题。
+    """
+
+    permission_classes = [IsStudent]
+
+    def post(self, request, pk):
+        serializer = QuizHexShuffleSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            with transaction.atomic():
+                QuizSession.objects.select_for_update().filter(pk=pk).first()
+                attempt = (
+                    QuizSubmission.objects.select_for_update()
+                    .select_related('session')
+                    .filter(
+                        pk=data['attempt_id'], session_id=pk,
+                        user=request.user, current_marker=True,
+                    )
+                    .first()
+                )
+                if not attempt:
+                    raise HexError('attempt_not_found', '本次作答不存在', 404)
+                if attempt.status != QuizSubmission.STATUS_IN_PROGRESS:
+                    raise HexError('attempt_completed', '本次小测已经完成', 409)
+                if attempt.session.status != QuizSession.STATUS_OPEN:
+                    raise HexError('quiz_not_open', '小测当前未开放', 409)
+                if attempt.deadline_at and timezone.now() >= attempt.deadline_at:
+                    raise HexError('attempt_deadline_reached', '作答时间已结束', 410)
+                result = shuffle_current_question(attempt, data['position'], _rng())
+                if result.get('replaced'):
+                    attempt.save(update_fields=[
+                        'snapshot_json', 'answers_json', 'hex_effects',
+                        'answer_revision', 'updated_at',
+                    ])
+        except HexError as exc:
+            return hex_error_response(exc)
+        payload = {
+            'shuffle': result,
+            'hex': hex_state(attempt),
+            'revision': attempt.answer_revision,
+        }
+        if result.get('replaced'):
+            payload.update(
+                questions=student_snapshot_questions(attempt.snapshot_json),
+                saved_answers=attempt.answers,
+            )
+        return Response(payload)
 
 
 class HexActionView(APIView):

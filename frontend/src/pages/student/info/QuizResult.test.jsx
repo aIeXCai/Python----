@@ -206,3 +206,44 @@ describe('QuizResult 错题解析', () => {
     expect(await screen.findByText(/逐题解析无法可靠还原/)).toBeInTheDocument()
   })
 })
+
+describe('QuizResult 金色鸡肋装饰', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.setItem('user', JSON.stringify({ display_name: '学生' }))
+  })
+
+  const withHex = (card, extra = {}) => ({
+    ...base,
+    hex: { card: { rarity: 'gold', ...card }, ...extra },
+  })
+
+  it('金色印章：分数旁多一枚「已完成」金印', async () => {
+    mockGetResult.mockResolvedValue(withHex({ id: 'gold_seal', name: '金色印章' }))
+    render(<QuizResult />)
+    expect(await screen.findByLabelText('已完成印章')).toBeInTheDocument()
+  })
+
+  it('交卷礼花：渲染一簇装饰纸片', async () => {
+    mockGetResult.mockResolvedValue(withHex({ id: 'confetti', name: '交卷礼花' }))
+    const { container } = render(<QuizResult />)
+    await screen.findByText('第一章小测')
+    expect(container.querySelector('.hex-confetti')).toBeTruthy()
+    expect(container.querySelectorAll('.hex-confetti i')).toHaveLength(14)
+  })
+
+  it('幸运数字：显示抽卡时定下的数字', async () => {
+    mockGetResult.mockResolvedValue(withHex({ id: 'lucky_number', name: '幸运数字' }, { lucky_number: 42 }))
+    render(<QuizResult />)
+    expect(await screen.findByText(/今日幸运数字/)).toBeInTheDocument()
+    expect(screen.getByText('42')).toBeInTheDocument()
+  })
+
+  it('其他卡不会渲染这些装饰', async () => {
+    mockGetResult.mockResolvedValue(withHex({ id: 'energy_bar', name: '满格能量' }))
+    const { container } = render(<QuizResult />)
+    await screen.findByText('第一章小测')
+    expect(container.querySelector('.hex-confetti')).toBeNull()
+    expect(screen.queryByLabelText('已完成印章')).not.toBeInTheDocument()
+  })
+})

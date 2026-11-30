@@ -13,6 +13,11 @@ from .hex_cards import (
     HEX_CARDS_BY_ID,
     EASY_MASTERY_MIN_QUESTIONS,
     ELITE_BOUNTY_MIN_SCORE,
+    GOLD_DOUBLE_POINTS_CAP,
+    GOLD_DOUBLE_POINTS_MULTIPLIER,
+    GOLD_POINTS,
+    GOLD_WRONG_REFUND_PER,
+    GOLD_WRONG_REFUND_CAP,
     PURPLE_POINTS,
     SELF_IMPROVEMENT_DELTA,
     PRISMATIC_CLASSMATE_POINTS,
@@ -26,6 +31,7 @@ PERSONAL_REWARD = 'info_hex_prismatic'
 CLASSMATE_REWARD = 'info_hex_classmate'
 CLASS_JOY_CARD = 'prism_class_joy'
 PURPLE_REWARD = 'info_hex_purple'
+GOLD_REWARD = 'info_hex_gold'
 
 
 def already_awarded_purple_cards(attempt):
@@ -78,6 +84,70 @@ def award_purple_reward(attempt, items, answers):
     award_points(
         attempt.user_id, PURPLE_POINTS[card_id], reason=PointsReason.HEX_REWARD,
         source_type=PURPLE_REWARD, source_id=f'{attempt.session_id}:{card_id}',
+        source_group=f'info_attempt:{attempt.pk}',
+        note=f'{HEX_CARDS_BY_ID[card_id]["name"]} · {attempt.session.title}',
+    )
+
+
+def _finished_within(attempt, ratio):
+    """是否在原定时长的前 ratio 内交卷（加时卡不计入，按本场原定时长算）。"""
+    limit = attempt.session.time_limit
+    if not limit or not attempt.started_at or not attempt.submitted_at:
+        return False
+    elapsed = (attempt.submitted_at - attempt.started_at).total_seconds()
+    return elapsed <= limit * 60 * ratio
+
+
+def award_gold_reward(attempt, items, answers):
+    """金色「很有用」里的积分卡。
+
+    计分卡（免死金牌、易题缓冲、末题红利、连对奖励）在 settle_score 里改分，
+    这里只发积分：及格补给、八成到手、中难赏金、错题返分、双倍积分、冲线奖章。
+    换卡回礼在抽卡时就已经返还，不走这里。
+    """
+    card_id = attempt.hex_card
+    if attempt.status != QuizSubmission.STATUS_SUBMITTED:
+        return
+    raw = attempt.raw_score
+    if raw is None:
+        return
+
+    amount = 0
+    if card_id in GOLD_POINTS:
+        params = HEX_CARDS_BY_ID[card_id]['params']
+        if card_id == 'mid_hard_bounty':
+            hit = any(
+                item.get('difficulty') in ('medium', 'hard')
+                and answers.get(item['item_id']) == item['correct_option']
+                for item in items
+            )
+            if not hit:
+                return
+        elif card_id == 'finish_medal':
+            if raw < params['threshold'] or not _finished_within(attempt, params['time_ratio']):
+                return
+        elif raw < params.get('threshold', 0):
+            return
+        amount = GOLD_POINTS[card_id]
+    elif card_id == 'wrong_refund':
+        wrong = sum(
+            1 for item in items
+            if answers.get(item['item_id']) and answers[item['item_id']] != item['correct_option']
+        )
+        amount = min(wrong * GOLD_WRONG_REFUND_PER, GOLD_WRONG_REFUND_CAP)
+    elif card_id == 'double_points':
+        amount = min(
+            GOLD_DOUBLE_POINTS_CAP,
+            round(float(attempt.score or 0) * GOLD_DOUBLE_POINTS_MULTIPLIER),
+        )
+    else:
+        return
+
+    if amount <= 0:
+        return
+    award_points(
+        attempt.user_id, amount, reason=PointsReason.HEX_REWARD,
+        source_type=GOLD_REWARD, source_id=f'{attempt.pk}:{card_id}',
         source_group=f'info_attempt:{attempt.pk}',
         note=f'{HEX_CARDS_BY_ID[card_id]["name"]} · {attempt.session.title}',
     )
@@ -137,7 +207,8 @@ def result_rewards(attempt):
     rows = PointsLedger.objects.filter(
         Q(source_type=PERSONAL_REWARD, source_id=str(attempt.pk))
         | Q(source_type=CLASSMATE_REWARD, source_id=str(attempt.session_id))
-        | Q(source_type=PURPLE_REWARD, source_group=f'info_attempt:{attempt.pk}'),
+        | Q(source_type=PURPLE_REWARD, source_group=f'info_attempt:{attempt.pk}')
+        | Q(source_type=GOLD_REWARD, source_group=f'info_attempt:{attempt.pk}'),
         user_id=attempt.user_id,
         reason=PointsReason.HEX_REWARD,
     ).values_list('source_type', 'delta')

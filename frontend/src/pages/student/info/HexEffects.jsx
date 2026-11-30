@@ -55,6 +55,13 @@ export default function HexEffects({ card, ctx }) {
       })
     }
 
+    if (cardId === 'wrong_shuffle') {
+      // 具体换哪道题、还能不能换，都由后端判定；这里只负责按时敲门
+      every((params.interval || 10) * 1000, () => {
+        ctx.requestShuffle?.()
+      })
+    }
+
     if (cardId === 'gyro' && !reducedMotion) {
       every(20000, () => {
         patchFx({ rotate: 90 })

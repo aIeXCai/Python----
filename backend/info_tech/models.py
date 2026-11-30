@@ -186,6 +186,9 @@ class QuizSession(models.Model):
     archived_at     = models.DateTimeField('删除归档时间', null=True, blank=True, db_index=True)
     # ── 海克斯抽卡（PRD 2026-11-23）──
     hex_enabled       = models.BooleanField('启用海克斯', default=True)
+    # 默认关闭：沿用「仅首次作答抽卡、首答前问一次是否注入」的老规则。
+    # 打开后每次重做都会重新抽卡，也不再询问是否注入。
+    hex_repeat_draw   = models.BooleanField('重做也抽海克斯', default=False)
     hex_gold_rate     = models.PositiveSmallIntegerField('金色概率(%)', default=DEFAULT_GOLD_RATE)
     hex_purple_rate   = models.PositiveSmallIntegerField('紫色概率(%)', default=DEFAULT_PURPLE_RATE)
     hex_disabled_cards = models.JSONField('禁用的海克斯', default=list, blank=True)
@@ -208,6 +211,15 @@ class QuizSession(models.Model):
     @is_visible.setter
     def is_visible(self, value):
         self.status = self.STATUS_OPEN if value else self.STATUS_DRAFT
+
+    @property
+    def hex_asks_opt_in(self):
+        """是否在答题前问学生「要不要注入海克斯」。
+
+        只有「仅首次作答」的场次才问。开启「重做也抽」后不再询问，
+        学生每次进入作答都直接抽卡，省掉一层弹窗。
+        """
+        return bool(self.hex_enabled and not self.hex_repeat_draw)
 
 
 class QuizSubmission(models.Model):

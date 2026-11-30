@@ -244,9 +244,10 @@ def _settle_locked(attempt, *, now, reason, final_answers=None, revision=None, b
         'total_count', 'points', 'max_points',
         'raw_score', 'hex_effects', 'submitted_at', 'updated_at',
     ])
-    from .hex_rewards import award_prismatic_rewards, award_purple_reward
+    from .hex_rewards import award_gold_reward, award_prismatic_rewards, award_purple_reward
     award_prismatic_rewards(attempt)
     award_purple_reward(attempt, snapshot_items, answers)
+    award_gold_reward(attempt, snapshot_items, answers)
     # 积分：同场小测只认最高分，破纪录才补差（2026-11-24 定稿口径）。
     from points.services import safe_settle, settle_info_quiz
     safe_settle(settle_info_quiz, attempt, settled_at=now)

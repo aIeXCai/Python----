@@ -220,6 +220,32 @@ class SessionComposeApiTest(SnapshotV2TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         self.assertTrue(response.data['hex_enabled'])
 
+    def test_hex_repeat_draw_defaults_to_off(self):
+        response = self._create(operation_questions=[])
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertFalse(response.data['hex_repeat_draw'])
+
+    def test_hex_repeat_draw_saved_and_survives_title_only_put(self):
+        created = self._create(operation_questions=[], hex_repeat_draw=True)
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertTrue(created.data['hex_repeat_draw'])
+
+        self.client.force_authenticate(user=self.teacher)
+        response = self.client.put(
+            reverse('info-sessions-update', args=[created.data['id']]),
+            {
+                'title': '只改标题',
+                'units': [self.choice_unit.pk],
+                'num_questions': 2,
+                'difficulty_ratio': {'easy': 2},
+                'visible_grades': ['八年级'],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        # 没在请求里提到这个开关，就该保留原值
+        self.assertTrue(response.data['hex_repeat_draw'])
+
     def test_put_without_operation_questions_keeps_them(self):
         created = self._create()
         self.client.force_authenticate(user=self.teacher)

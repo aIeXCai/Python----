@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within, act } from '@testing-library/react'
 
 const mockNavigate = vi.fn()
 const mockStart = vi.fn()
@@ -7,6 +7,8 @@ const mockSave = vi.fn()
 const mockSubmit = vi.fn()
 const mockProtectQuestion = vi.fn()
 const mockUseHex = vi.fn()
+const mockDrawHex = vi.fn()
+const mockShuffleHex = vi.fn()
 const mockSetContext = vi.fn()
 const mockSetDisabled = vi.fn()
 const mockClose = vi.fn()
@@ -22,7 +24,11 @@ vi.mock('../../../api/info.js', () => ({
   saveInfoQuizAnswers: (...args) => mockSave(...args),
   submitInfoQuizAttempt: (...args) => mockSubmit(...args),
   skipInfoQuizHexQuestion: (...args) => mockProtectQuestion(...args),
+  clearInfoQuizHexSkip: vi.fn(),
   useInfoQuizHex: (...args) => mockUseHex(...args),
+  drawInfoQuizHex: (...args) => mockDrawHex(...args),
+  shuffleInfoQuizHex: (...args) => mockShuffleHex(...args),
+  optInInfoQuizHex: vi.fn(),
 }))
 
 vi.mock('../../../contexts/ChatContext.jsx', () => ({
@@ -230,5 +236,151 @@ describe('QuizPage stage 4 attempt flow', () => {
     mockStart.mockRejectedValue(error)
     render(<QuizPage />)
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/student/quiz-result/123', { replace: true }))
+  })
+})
+
+
+const mehAttempt = (cardId, extra = {}) => ({
+  ...attemptData,
+  saved_answers: {},
+  questions: [
+    {
+      item_id: 'item-1', position: 1, text: '第一题',
+      options: { A: '短', B: '很长的选项文字', C: '中', D: '中等' },
+    },
+  ],
+  hex: {
+    enabled: true, opted_in: true, effects: {},
+    card: { id: cardId, name: cardId, rarity: 'gold', effect: '' },
+    ...extra,
+  },
+})
+
+describe('QuizPage 金色鸡肋装饰', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.setItem('user', JSON.stringify({ display_name: '学生', grade: '七年级', class_num: '1' }))
+  })
+
+  it('语感提示：给最长的选项挂一枚标记', async () => {
+    mockStart.mockResolvedValue(mehAttempt('gut_feeling'))
+    render(<QuizPage />)
+    await screen.findByText('可信小测')
+    const longest = screen.getByRole('button', { name: /B.*很长的选项文字/ })
+    expect(within(longest).getByText('语感标')).toBeInTheDocument()
+    // 只有最长的那个带标记
+    expect(screen.getAllByText('语感标')).toHaveLength(1)
+  })
+
+  it('金边题号：题号带上金色描边', async () => {
+    mockStart.mockResolvedValue(mehAttempt('gold_numbers'))
+    render(<QuizPage />)
+    await screen.findByText('可信小测')
+    const number = screen.getByText('Q1.')
+    expect(number.style.border).toContain('1.5px solid')
+  })
+
+  it('满格能量：进度条换成金色能量条', async () => {
+    mockStart.mockResolvedValue(mehAttempt('energy_bar'))
+    const { container } = render(<QuizPage />)
+    await screen.findByText('可信小测')
+    expect(container.querySelector('.hex-energy-fill')).toBeTruthy()
+  })
+
+  it('普通场次不渲染这些装饰', async () => {
+    mockStart.mockResolvedValue({ ...attemptData, saved_answers: {} })
+    const { container } = render(<QuizPage />)
+    await screen.findByText('可信小测')
+    expect(container.querySelector('.hex-energy-fill')).toBeNull()
+    expect(screen.queryByText('语感标')).not.toBeInTheDocument()
+    expect(screen.getByText('Q1.').style.border).toBe('')
+  })
+})
+
+
+const grayAttempt = (cardId, params = {}, extra = {}) => ({
+  ...attemptData,
+  saved_answers: {},
+  questions: [
+    {
+      item_id: 'item-1', position: 1, text: '第一题',
+      options: { A: '选项A1', B: '选项B1', C: '选项C1', D: '选项D1' },
+    },
+  ],
+  hex: {
+    enabled: true, opted_in: true, effects: {},
+    card: { id: cardId, name: cardId, rarity: 'gray', effect: '', params },
+    ...extra,
+  },
+})
+
+describe('QuizPage 灰色干扰卡', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.setItem('user', JSON.stringify({ display_name: '学生', grade: '七年级', class_num: '1' }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('手滑：前三次点击被躲开，第四次才选中', async () => {
+    mockStart.mockResolvedValue(grayAttempt('slip', { dodges: 3 }))
+    render(<QuizPage />)
+    await screen.findByText('可信小测')
+    const option = screen.getByRole('button', { name: /A.*选项A1/ })
+
+    for (let index = 0; index < 3; index += 1) {
+      fireEvent.pointerDown(option)
+      fireEvent.click(option)
+      expect(option).toHaveAttribute('aria-pressed', 'false')
+      // 躲闪之间有 450ms 节流窗口，等过去才能再躲一次
+      await act(async () => {
+        await new Promise(resolve => { setTimeout(resolve, 520) })
+      })
+    }
+
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+    expect(option).toHaveAttribute('aria-pressed', 'true')
+  }, 10000)
+
+  it('错题洗牌：到点自动换题、清空该题答案并给出提示', async () => {
+    mockStart.mockResolvedValue(grayAttempt('wrong_shuffle', { interval: 0.05 }))
+    mockShuffleHex.mockResolvedValue({
+      shuffle: { replaced: true, position: 1, item_id: 'item-9', used: 1, remaining: 7 },
+      revision: 3,
+      questions: [
+        {
+          item_id: 'item-9', position: 1, text: '换进来的新题',
+          options: { A: '新A', B: '新B', C: '新C', D: '新D' },
+        },
+      ],
+      saved_answers: {},
+    })
+    render(<QuizPage />)
+    await screen.findByText('第一题')
+    await waitFor(() => expect(mockShuffleHex).toHaveBeenCalled(), { timeout: 2000 })
+    expect(mockShuffleHex.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ attempt_id: 9, position: 1 }),
+    )
+    expect(await screen.findByText('换进来的新题')).toBeInTheDocument()
+    expect(screen.queryByText('第一题')).not.toBeInTheDocument()
+    expect(await screen.findByText(/第 1 题被换成了一道新题/)).toBeInTheDocument()
+  })
+
+  it('错题洗牌：后端判定换不了时保持原题不动', async () => {
+    mockStart.mockResolvedValue(grayAttempt('wrong_shuffle', { interval: 0.05 }))
+    mockShuffleHex.mockResolvedValue({
+      shuffle: { replaced: false, reason: 'cooldown', used: 1, limit: 8 },
+      revision: 2,
+      hex: { card: { id: 'wrong_shuffle' }, effects: {} },
+    })
+    render(<QuizPage />)
+    await screen.findByText('第一题')
+    await waitFor(() => expect(mockShuffleHex).toHaveBeenCalled(), { timeout: 2000 })
+    expect(screen.getByText('第一题')).toBeInTheDocument()
+    expect(screen.queryByText(/被换成了一道新题/)).not.toBeInTheDocument()
   })
 })

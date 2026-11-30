@@ -404,6 +404,7 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
 
   // 含操作题时必须关掉海克斯（后端也会兜底写成 False）
   const hexEnabled = !hasOperations && sForm.hex_enabled !== false
+  const repeatDraw = hexEnabled && sForm.hex_repeat_draw === true
   const goldRate = Number.isFinite(sForm.hex_gold_rate) ? sForm.hex_gold_rate : 33
   const purpleRate = Number.isFinite(sForm.hex_purple_rate) ? sForm.hex_purple_rate : 17
   const grayRate = Math.max(0, 99 - goldRate - purpleRate)
@@ -843,7 +844,9 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
               <span>
                 海克斯抽卡
                 <span style={{ fontSize: 11, fontWeight: 400, color: '#8a90a0', marginLeft: 8 }}>
-                  首次作答前由学生选择是否注入，抽 1 张全场生效；重做不再出现
+                  {repeatDraw
+                    ? '每次作答（含重做）自动抽 1 张，不询问是否注入'
+                    : '首次作答前由学生选择是否注入，抽 1 张全场生效；重做不再出现'}
                 </span>
               </span>
               <ChevronDown size={16} style={{ transform: hexOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
@@ -859,9 +862,27 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
                     onChange={e => patchHex({ hex_enabled: e.target.checked })}
                     style={{ accentColor: '#667eea' }}
                   />
-                  启用海克斯（仅首次作答）
+                  启用海克斯
                   {hasOperations && <span style={{ fontSize: 11, color: '#b45309' }}>含操作题，已自动关闭</span>}
                   {!hasOperations && !hexEnabled && <span style={{ fontSize: 11, color: '#999' }}>关闭后学生按普通小测作答</span>}
+                </label>
+
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, cursor: hexEnabled ? 'pointer' : 'not-allowed', opacity: hexEnabled ? 1 : 0.5 }}>
+                  <input
+                    type="checkbox"
+                    checked={repeatDraw}
+                    disabled={!hexEnabled}
+                    onChange={e => patchHex({ hex_repeat_draw: e.target.checked })}
+                    style={{ accentColor: '#667eea', marginTop: 2 }}
+                  />
+                  <span>
+                    允许重复抽取海克斯
+                    <span style={{ display: 'block', fontSize: 11, color: '#8a90a0', marginTop: 2 }}>
+                      {repeatDraw
+                        ? '每次重做都会重新抽 1 张，学生端不再询问「是否注入」'
+                        : '不勾选：只有首次作答抽卡，首答前问一次是否注入，重做不再出现'}
+                    </span>
+                  </span>
                 </label>
 
                 <p style={{ fontSize: 12, color: '#666', margin: 0 }}>彩色固定占 1%。本场可在下方禁用指定卡，正式测评可禁用「满分通行证」。</p>
@@ -908,20 +929,38 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
                         if (!group.length) return null
                         const label = group[0].rarity_label
                         const color = { prismatic: '#8d39a7', gold: '#b07812', purple: '#5b52c9', gray: '#6b6f78' }[rarity]
+                        // 金色按「很有用 / 有点用 / 完全鸡肋 / 旧卡」再分组，老师一眼看清哪些在池里
+                        const sections = rarity === 'gold'
+                          ? [
+                            { key: 'useful', title: '很有用', cards: group.filter(c => c.tier === 'useful') },
+                            { key: 'soso', title: '有点用', cards: group.filter(c => c.tier === 'soso') },
+                            { key: 'meh', title: '完全鸡肋', cards: group.filter(c => c.tier === 'meh') },
+                            { key: 'legacy', title: '旧卡（已下线）', cards: group.filter(c => !c.tier) },
+                          ].filter(section => section.cards.length)
+                          : [{ key: rarity, title: label, cards: group }]
                         return (
                           <div key={rarity} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                             <div style={{ fontSize: 11, fontWeight: 700, color }}>{label} {group.length} 张</div>
-                            {group.map(card => (
-                              <label key={card.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer', color: card.implemented ? '#333' : '#9aa0aa' }}>
-                                <input
-                                  type="checkbox"
-                                  checked={disabledCards.includes(card.id)}
-                                  onChange={() => toggleCard(card.id)}
-                                  style={{ accentColor: '#667eea' }}
-                                />
-                                {card.name}
-                                {!card.implemented && <span style={{ fontSize: 10, color: '#9aa0aa' }}>（未上线，不会抽到）</span>}
-                              </label>
+                            {sections.map(section => (
+                              <div key={section.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                {rarity === 'gold' && (
+                                  <div style={{ fontSize: 10, color: '#9aa0aa', marginLeft: 2 }}>
+                                    {section.title} {section.cards.length} 张
+                                  </div>
+                                )}
+                                {section.cards.map(card => (
+                                  <label key={card.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer', color: card.implemented ? '#333' : '#9aa0aa' }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={disabledCards.includes(card.id)}
+                                      onChange={() => toggleCard(card.id)}
+                                      style={{ accentColor: '#667eea' }}
+                                    />
+                                    {card.name}
+                                    {!card.implemented && <span style={{ fontSize: 10, color: '#9aa0aa' }}>（未上线，不会抽到）</span>}
+                                  </label>
+                                ))}
+                              </div>
                             ))}
                           </div>
                         )

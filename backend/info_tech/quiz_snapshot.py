@@ -438,7 +438,9 @@ def student_snapshot_questions(snapshot):
 
 def result_payload(attempt):
     from .hex_cards import HEX_CARDS_BY_ID, card_payload
-    from .hex_rewards import CLASSMATE_REWARD, PERSONAL_REWARD, PURPLE_REWARD, result_rewards
+    from .hex_rewards import (
+        CLASSMATE_REWARD, GOLD_REWARD, PERSONAL_REWARD, PURPLE_REWARD, result_rewards,
+    )
     from .result_review import build_question_reviews
 
     snapshot = attempt.snapshot_json or {}
@@ -479,10 +481,10 @@ def result_payload(attempt):
             'backup_hit': item['item_id'] in backup_hit_ids,
         })
 
-    # 免死金牌只救 1 题：把那道被豁免的题标出来，前端显示"本题已被免死金牌豁免"，
-    # 而不是把它从错题列表里删掉——学生仍需要知道自己错在哪。
-    exempt_ids = set()
-    if attempt.hex_card == 'death_immunity' and len(wrong_questions) == 1:
+    # 免死金牌救题号最前的一道错题：把它标出来，而不是从错题列表删掉——
+    # 学生仍需要知道自己错在哪。旧记录（只豁免「仅错 1 题」）保留原判定。
+    exempt_ids = set(effects.get('exempt_item_ids') or [])
+    if not exempt_ids and attempt.hex_card == 'death_immunity' and len(wrong_questions) == 1:
         exempt_ids = {wrong_questions[0]['item_id']}
     rescued_ids = set(effects.get('rescued_item_ids') or [])
     for item in wrong_questions:
@@ -531,8 +533,11 @@ def result_payload(attempt):
             'rescued_count': len(rescued_ids),
             'bonus_points': rewards.get(PERSONAL_REWARD),
             'purple_bonus_points': rewards.get(PURPLE_REWARD),
+            'gold_bonus_points': rewards.get(GOLD_REWARD),
             'classmate_points': rewards.get(CLASSMATE_REWARD),
             'redraw_coupon_awarded': attempt.hex_card == 'redraw_coupon'
             and HexRedrawCoupon.objects.filter(awarded_attempt=attempt).exists(),
+            # 金色「幸运数字」：抽卡时定下的数字，成绩页原样显示
+            'lucky_number': (effects.get('params') or {}).get('lucky_number'),
         },
     }

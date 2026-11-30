@@ -13,9 +13,15 @@ from django.utils import timezone
 
 from .hex_cards import (
     EASY_MASTERY_MIN_QUESTIONS,
+    GOLD_DOUBLE_POINTS_CAP,
+    GOLD_REDRAW_GIFT_POINTS,
+    GOLD_TIER_MEH,
+    GOLD_TIER_SOSO,
+    GOLD_TIER_USEFUL,
     HEX_CARDS_BY_ID,
     HEX_REDRAW_COST,
     RARITY_ORDER,
+    RARITY_GOLD,
     RARITY_PRISMATIC,
     PRISMATIC_RESCUE_LIMIT,
     PURPLE_POINTS,
@@ -23,11 +29,18 @@ from .hex_cards import (
     SWAP_CARDS,
     card_payload,
     drawable_cards,
+    gold_tier_weights,
     normalize_rates,
 )
 from .models import HexEvent, HexRedrawCoupon
 
-TIME_CARDS = {'gale', 'time_expansion', 'last_stand'}
+TIME_CARDS = {'gale', 'time_expansion', 'last_stand', 'hourglass'}
+
+# 会改动最终分的卡：结算后统一记一条 score_bonus，供成绩页展示「海克斯加了 X 分」。
+SCORE_BONUS_CARDS = {
+    'gale', 'skip_one', 'hard_hunter', 'partial_refund', 'double_insurance', 'core_bet',
+    'death_immunity', 'easy_buffer', 'last_question_bonus', 'streak_bonus',
+}
 
 
 class HexError(Exception):
@@ -73,22 +86,63 @@ def _pick_rarity(rates, available_rarities):
     return next(rarity for rarity in reversed(regular) if weights[rarity])
 
 
-def available_cards(attempt):
-    """按实际试卷和该生已领取的奖励筛选，避免抽到无法使用的卡。"""
+def _pick_card_in_rarity(rarity, cards):
+    """稀有度定了之后再选具体卡。
+
+    金色要再走一层三组分档（很有用 55 / 有点用 35 / 完全鸡肋 10）。
+    某组当前没有可用卡时，它的权重让给其余组，保证不会抽出空档。
+    """
+    if rarity != RARITY_GOLD:
+        return _rng().choice(cards)
+    by_tier = {}
+    for card in cards:
+        by_tier.setdefault(card['tier'] or GOLD_TIER_USEFUL, []).append(card)
+    weights = gold_tier_weights(by_tier.keys())
+    if not weights:
+        return _rng().choice(cards)
+    roll = _rng().random()
+    cursor = 0.0
+    for tier in (GOLD_TIER_USEFUL, GOLD_TIER_SOSO, GOLD_TIER_MEH):
+        weight = weights.get(tier, 0)
+        if weight <= 0:
+            continue
+        cursor += weight
+        if roll < cursor:
+            return _rng().choice(by_tier[tier])
+    return _rng().choice(cards)
+
+
+def available_cards(attempt, *, refresh=False):
+    """按实际试卷和该生已领取的奖励筛选，避免抽到无法使用的卡。
+
+    refresh=True 表示这次抽卡是花积分换的，只有这种情况下「换卡回礼」才进池
+    （首次免费抽卡抽到它没有意义——它送的就是一次刷新）。
+    """
     from .hex_rewards import already_awarded_purple_cards, self_improvement_target
     from .hex_swaps import swap_offers
 
     cards = drawable_cards(attempt.session.hex_disabled_cards or [])
     items = (attempt.snapshot_json or {}).get('questions', [])
     excluded = set()
+    easy_count = sum(item.get('difficulty') == 'easy' for item in items)
+    has_challenge = any(item.get('difficulty') in ('medium', 'hard') for item in items)
     if not attempt.deadline_at:
         excluded.update(TIME_CARDS)
     if not any(item.get('difficulty') == 'hard' for item in items):
         excluded.add('hard_hunter')
-    if len(items) < 2 or not any(item.get('difficulty') in ('medium', 'hard') for item in items):
+    if len(items) < 2 or not has_challenge:
         excluded.add('core_bet')
-    if sum(item.get('difficulty') == 'easy' for item in items) < EASY_MASTERY_MIN_QUESTIONS:
+    if easy_count < EASY_MASTERY_MIN_QUESTIONS:
         excluded.add('easy_mastery')
+    # 金色「很有用」里带前置条件的几张
+    if easy_count < 1:
+        excluded.add('easy_buffer')
+    if len(items) < 3:
+        excluded.add('streak_bonus')
+    if not has_challenge:
+        excluded.add('mid_hard_bounty')
+    if not refresh:
+        excluded.add('redraw_gift')
     if any(card['id'] in PURPLE_POINTS for card in cards):
         excluded.update(already_awarded_purple_cards(attempt))
     enabled_ids = {card['id'] for card in cards}
@@ -108,14 +162,16 @@ def draw_card(attempt, *, refresh=False):
     session = attempt.session
     if not session.hex_enabled:
         raise HexError('hex_disabled', '本场小测未启用海克斯', 409)
-    # 只在首次作答抽卡；重做一律无海克斯。
-    if attempt.attempt_no != 1:
+    # 默认只在首次作答抽卡；本场开启「重做也抽」后每次重做都可再抽一张。
+    if attempt.attempt_no != 1 and not session.hex_repeat_draw:
         raise HexError('hex_first_attempt_only', '海克斯只在首次作答出现', 409)
-    # 抽卡前必须先做「注入 / 老实答题」的选择。
-    if attempt.hex_opt_in is None:
-        raise HexError('hex_opt_in_required', '请先选择是否注入海克斯能量', 409)
-    if not attempt.hex_opt_in:
-        raise HexError('hex_declined', '本场已选择不注入海克斯能量', 409)
+    # 需要询问「是否注入」的场次，抽卡前必须先做出选择；
+    # 开启「重做也抽」的场次不再询问，直接抽。
+    if session.hex_asks_opt_in:
+        if attempt.hex_opt_in is None:
+            raise HexError('hex_opt_in_required', '请先选择是否注入海克斯能量', 409)
+        if not attempt.hex_opt_in:
+            raise HexError('hex_declined', '本场已选择不注入海克斯能量', 409)
 
     if attempt.hex_card and not refresh:
         return attempt, False
@@ -137,7 +193,7 @@ def draw_card(attempt, *, refresh=False):
         if original_deadline and now >= original_deadline:
             raise HexError('hex_redraw_closed', '原作答时间已结束，不能再换卡', 409)
 
-    pool = available_cards(attempt)
+    pool = available_cards(attempt, refresh=refresh)
     if not pool:
         raise HexError('hex_pool_empty', '本场没有可抽取的海克斯', 409)
 
@@ -150,12 +206,17 @@ def draw_card(attempt, *, refresh=False):
     if not any(rarity != RARITY_PRISMATIC for rarity in by_rarity):
         raise HexError('hex_pool_empty', '本场没有其它可替换的海克斯', 409)
 
+    # 「换卡回礼」送的免费刷新：先花券，再花免费额度，最后才扣积分。
+    free_redraws = int(old_effects.get('free_redraws', 0))
     # 先确认有卡可换再扣分，避免扣了积分却抽不到卡。
     if refresh:
-        _spend_redraw_points(attempt)
+        if free_redraws > 0:
+            free_redraws -= 1
+        else:
+            _spend_redraw_points(attempt)
 
     rarity = _pick_rarity(rates_for(session), [r for r in RARITY_ORDER if r in by_rarity])
-    card = _rng().choice(by_rarity[rarity])
+    card = _pick_card_in_rarity(rarity, by_rarity[rarity])
 
     if original_deadline:
         attempt.deadline_at = original_deadline
@@ -167,14 +228,35 @@ def draw_card(attempt, *, refresh=False):
         'params': dict(card['params']),
         'usage': {},
         'redraws': (attempt.hex_effects or {}).get('redraws', 0) + (1 if refresh else 0),
+        'free_redraws': free_redraws,
     }
     update_fields = ['hex_card', 'hex_rarity', 'hex_drawn_at', 'hex_effects', 'updated_at']
     if original_deadline:
         update_fields.append('deadline_at')
 
+    if card['id'] == 'redraw_gift':
+        # 抽到即返还积分，并留一次免费刷新给下一次换卡。
+        attempt.hex_effects['free_redraws'] = free_redraws + int(
+            card['params'].get('free_redraws', 1)
+        )
+        _award_redraw_gift(attempt, card)
+
     if card['id'] == 'self_improvement':
         from .hex_rewards import self_improvement_target
         attempt.hex_effects['target_raw_score'] = self_improvement_target(attempt)
+
+    if card['id'] == 'lucky_number':
+        # 幸运数字在抽到时定死，刷新页面也不会变。
+        # 用 random() 而不是 randint，便于测试里替换随机源。
+        attempt.hex_effects['params']['lucky_number'] = 1 + int(_rng().random() * 99)
+
+    if card['id'] == 'question_sea':
+        # 题海无边：抽到即加题，追加的题只吃「答对 +4」，不占卷面分。
+        from .hex_swaps import extend_for_question_sea
+        added = extend_for_question_sea(attempt, card['params'], _rng())
+        if added:
+            attempt.hex_effects['sea_item_ids'] = [item['item_id'] for item in added]
+            update_fields.append('snapshot_json')
 
     if card['id'] in TIME_CARDS and attempt.deadline_at:
         attempt.hex_effects['original_deadline_at'] = attempt.deadline_at.isoformat()
@@ -202,6 +284,26 @@ def draw_card(attempt, *, refresh=False):
         payload={'rarity': card['rarity'], 'rates': rates_for(session)},
     )
     return attempt, True
+
+
+def _award_redraw_gift(attempt, card):
+    """「换卡回礼」抽到即返还积分。
+
+    用「作答 + 第几次换卡」做幂等键：同一次抽到只返一次，但重抽再抽到时
+    属于另一次机会，应当再返一次。
+    """
+    from points.models import PointsReason
+    from points.services import award_points
+
+    award_points(
+        attempt.user_id,
+        card['params'].get('points', GOLD_REDRAW_GIFT_POINTS),
+        reason=PointsReason.HEX_REWARD,
+        source_type='info_hex_gold',
+        source_id=f'{attempt.pk}:{attempt.hex_effects.get("redraws", 0)}',
+        source_group=f'info_attempt:{attempt.pk}',
+        note=f'{card["name"]} · {attempt.session.title}',
+    )
 
 
 def _spend_redraw_points(attempt):
@@ -240,27 +342,47 @@ def hex_state(attempt):
     """给前端的当前卡状态。未抽卡时 card 为 None。"""
     card = HEX_CARDS_BY_ID.get(attempt.hex_card or '')
     session = attempt.session
-    # 海克斯只在首次作答出现：重做（attempt_no>1）一律按普通小测作答。
+    # 默认海克斯只在首次作答出现；本场开启「重做也抽」后每次重做都有。
     first_attempt = attempt.attempt_no == 1
-    enabled = bool(session.hex_enabled and first_attempt)
+    repeat_draw = bool(session.hex_repeat_draw)
+    enabled = bool(session.hex_enabled and (first_attempt or repeat_draw))
+    asks_opt_in = bool(enabled and session.hex_asks_opt_in)
+    # 不询问「是否注入」的场次视为已注入，前端据此直接进抽卡。
+    opted_in = True if (enabled and not asks_opt_in) else attempt.hex_opt_in
     balance = _student_balance(attempt.user)
     coupon = HexRedrawCoupon.objects.filter(user_id=attempt.user_id, consumed_at__isnull=True).exists()
     cost = HEX_REDRAW_COST - REDRAW_COUPON_DISCOUNT if coupon else HEX_REDRAW_COST
     effects = {key: value for key, value in (attempt.hex_effects or {}).items() if key != 'retired_source_ids'}
+    free_redraws = int(effects.get('free_redraws', 0))
+    if free_redraws > 0:
+        cost = 0
     swap = {}
     if attempt.hex_card in SWAP_CARDS:
         from .hex_swaps import swap_offers
         swap = {'swap_offer': swap_offers(attempt).get(attempt.hex_card)}
+    shuffle = {}
+    if attempt.hex_card == 'wrong_shuffle':
+        params = HEX_CARDS_BY_ID['wrong_shuffle']['params']
+        used = int((effects.get('shuffle') or {}).get('count') or 0)
+        shuffle = {'shuffle': {
+            'used': used,
+            'remaining': max(0, int(params['session_limit']) - used),
+            'limit': int(params['session_limit']),
+            'interval': int(params['interval']),
+        }}
     return {
         'enabled': enabled,
         'first_attempt': first_attempt,
-        'opted_in': attempt.hex_opt_in,
-        # 首次作答、本场启用、还没选、也还没卡 —— 前端据此弹「是否注入」选择框
-        'choice_required': bool(enabled and not card and attempt.hex_opt_in is None),
+        'repeat_draw': repeat_draw,
+        'asks_opt_in': asks_opt_in,
+        'opted_in': opted_in,
+        # 本场开启、要询问、还没选、也还没卡 —— 前端据此弹「是否注入」选择框
+        'choice_required': bool(asks_opt_in and not card and attempt.hex_opt_in is None),
         'card': card_payload(card) if card else None,
         'drawn_at': attempt.hex_drawn_at,
         'effects': effects,
         **swap,
+        **shuffle,
         **({'bet_candidates': [
             item['item_id'] for item in (attempt.snapshot_json or {}).get('questions', [])
             if item.get('difficulty') in ('medium', 'hard')
@@ -268,7 +390,8 @@ def hex_state(attempt):
         'redraw': {
             'cost': cost,
             'coupon_available': coupon,
-            'available': bool(card) and balance >= cost,
+            'free_available': free_redraws > 0,
+            'available': bool(card) and (free_redraws > 0 or balance >= cost),
             'balance': str(balance),
         },
     }
@@ -332,6 +455,9 @@ def opt_in_for_student(user, session_id, *, inject):
             raise HexError('attempt_deadline_reached', '作答时间已结束，不能再选择', 410)
         if not attempt.session.hex_enabled:
             raise HexError('hex_disabled', '本场小测未启用海克斯', 409)
+        # 开启「重做也抽」的场次不问注入，这里直接返回，由前端自动抽卡。
+        if not attempt.session.hex_asks_opt_in:
+            return attempt, False
         if attempt.attempt_no != 1:
             raise HexError('hex_first_attempt_only', '海克斯只在首次作答出现', 409)
         if attempt.hex_opt_in is not None:
@@ -431,11 +557,6 @@ def settle_score(attempt, items, answers, *, valid_submission):
     wrong_ids = [item['item_id'] for item in items
                  if answers.get(item['item_id']) and item['item_id'] not in full_ids]
 
-    if card_id == 'death_immunity' and total - correct == 1:
-        # 只救 1 题：错 2 题及以上不生效
-        correct = total
-        score = 100.0
-
     if not valid_submission:
         return correct, score, raw_score, applied, round(sum(earned.values()), 2), total_points
 
@@ -490,8 +611,49 @@ def settle_score(attempt, items, answers, *, valid_submission):
         picked = (attempt.hex_effects or {}).get('interaction', {}).get('picked_item_ids', [])
         if len(picked) == 2 and all(item_id in full_ids for item_id in picked):
             score = raw_score + 12
+    elif card_id == 'death_immunity':
+        # 救题号最前的一道已答错题：空题不在 wrong_ids 里，不享受豁免。
+        if wrong_ids:
+            rescued_id = wrong_ids[0]
+            applied['exempt_item_ids'] = [rescued_id]
+            earned[rescued_id] = weights[rescued_id]
+            correct += 1
+            score = score_from(earned)
+    elif card_id == 'easy_buffer':
+        params = HEX_CARDS_BY_ID[card_id]['params']
+        target = next(
+            (item for item in items
+             if item['item_id'] in wrong_ids and item.get('difficulty') == 'easy'),
+            None,
+        )
+        if target:
+            credit = min(
+                weights[target['item_id']] * params['credit_ratio'],
+                total_points * params['cap_ratio'],
+            )
+            applied['partial_credit_item_ids'] = [target['item_id']]
+            score = round((sum(earned.values()) + credit) / total_points * 100, 1)
+    elif card_id == 'last_question_bonus':
+        last_item = max(items, key=lambda item: item.get('position') or 0)
+        if last_item['item_id'] in full_ids:
+            score = raw_score + HEX_CARDS_BY_ID[card_id]['params']['bonus']
+    elif card_id == 'streak_bonus':
+        need = HEX_CARDS_BY_ID[card_id]['params']['streak']
+        streak = 0
+        for item in items:
+            streak = streak + 1 if item['item_id'] in full_ids else 0
+            if streak >= need:
+                score = raw_score + HEX_CARDS_BY_ID[card_id]['params']['bonus']
+                break
+    elif card_id == 'question_sea':
+        # 只有「题海」追加的那几道题算奖励，原有题的得分率不受影响。
+        sea_ids = (attempt.hex_effects or {}).get('sea_item_ids') or []
+        sea_correct = sum(1 for item_id in sea_ids if item_id in full_ids)
+        if sea_correct:
+            applied['sea_correct'] = sea_correct
+            score = raw_score + sea_correct * HEX_CARDS_BY_ID[card_id]['params']['bonus_per_question']
 
     score = min(100.0, round(score, 1))
-    if card_id in ('gale', 'skip_one', 'hard_hunter', 'partial_refund', 'double_insurance', 'core_bet'):
+    if card_id in SCORE_BONUS_CARDS:
         applied['score_bonus'] = round(score - raw_score, 1)
     return correct, score, raw_score, applied, round(sum(earned.values()), 2), total_points

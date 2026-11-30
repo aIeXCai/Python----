@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import Navbar from '../../../components/Navbar.jsx'
 import RichQuestionText from '../../../components/RichQuestionText.jsx'
@@ -8,9 +8,11 @@ import {
   skipInfoQuizHexQuestion,
   clearInfoQuizHexSkip,
   saveInfoQuizAnswers,
+  shuffleInfoQuizHex,
   startInfoQuizAttempt,
   submitInfoQuizAttempt,
-  useInfoQuizHex,
+  // 它只是发请求的普通函数，`use` 前缀会被 eslint 误判成 Hook，导入时改名
+  useInfoQuizHex as submitHexAction,
 } from '../../../api/info.js'
 import { useChat } from '../../../contexts/ChatContext.jsx'
 import { Loader, Clock, ChevronLeft, ChevronRight, Star } from 'lucide-react'
@@ -55,6 +57,13 @@ const BUFFER_HINT = '缓冲中……'
 
 // 放在组件外：避免在渲染作用域里直接调用 Math.random（React Compiler purity 规则）
 const pickSoupLine = () => SOUP_LINES[Math.floor(Math.random() * SOUP_LINES.length)]
+
+// 「手滑」的躲闪位移与节流时间同样放组件外，理由同上
+const nowMs = () => Date.now()
+const slipShift = () => ({
+  x: Math.round((Math.random() < 0.5 ? -1 : 1) * (34 + Math.random() * 40)),
+  y: Math.round((Math.random() < 0.5 ? -1 : 1) * (10 + Math.random() * 16)),
+})
 
 export default function QuizPage() {
   const { sessionId } = useParams()
@@ -110,6 +119,12 @@ export default function QuizPage() {
   const [timeEffect, setTimeEffect] = useState({})
   const [lastStandActive, setLastStandActive] = useState(false)
   const [hexBusy, setHexBusy] = useState(false)
+  // 「手滑」：点选项时按钮躲开，躲完 dodges 次后恢复正常
+  const [slipDodges, setSlipDodges] = useState(3)
+  const [slipSpots, setSlipSpots] = useState({})
+  const [slipHint, setSlipHint] = useState('')
+  // 「错题洗牌」：自动换题后给一句提示，学生才知道题目怎么变了
+  const [shuffleNotice, setShuffleNotice] = useState('')
 
   const answersRef = useRef({})
   const backupAnswersRef = useRef({})
@@ -129,6 +144,28 @@ export default function QuizPage() {
   const drawnHexId = hexCard?.id || ''
   const hexId = hexReady ? drawnHexId : ''
   const hexParams = hexCard?.params || {}
+
+  // 定时触发的效果（错题洗牌）拿不到最新的 state，统一走 ref
+  const hexIdRef = useRef('')
+  const blockActiveRef = useRef(false)
+  const submittingRef = useRef(false)
+  const currentPositionRef = useRef(1)
+  const slipDodgeRef = useRef('')
+  const slipLockRef = useRef(0)
+
+  useEffect(() => { hexIdRef.current = hexId }, [hexId])
+  useEffect(() => { blockActiveRef.current = blockState.active }, [blockState.active])
+  useEffect(() => { submittingRef.current = submitting }, [submitting])
+  useEffect(() => {
+    if (hexId === 'slip') setSlipDodges(hexParams.dodges || 3)
+  }, [hexId, hexParams.dodges])
+
+  // 当前页第一题的题号：错题洗牌要告诉后端换哪一道
+  const pagesForPosition = useMemo(() => buildPages(questions), [questions])
+  useEffect(() => {
+    const page = pagesForPosition[Math.min(currentIdx, Math.max(0, pagesForPosition.length - 1))]
+    currentPositionRef.current = page?.items?.[0]?.position || 1
+  }, [pagesForPosition, currentIdx])
 
   const patchFx = useCallback((patch) => {
     setFx(prev => (typeof patch === 'function' ? { ...prev, ...patch(prev) } : { ...prev, ...patch }))
@@ -270,6 +307,14 @@ export default function QuizPage() {
         setHexRedraw(drawn.hex.redraw || null)
         restoreHexState(drawn.hex)
         syncClock(drawn)
+        // 「题海无边」抽到即多出几道题，试卷要换成加长后的版本
+        if (Array.isArray(drawn.questions)) {
+          const fresh = drawn.saved_answers || {}
+          answersRef.current = fresh
+          lastSavedRef.current = answerKey(fresh, backupAnswersRef.current)
+          setAnswers(fresh)
+          setQuestions(drawn.questions.map(item => ({ ...item, id: item.item_id })))
+        }
       } else {
         setHexError('海克斯抽取失败，本场按普通模式作答')
         setHexReady(true)
@@ -281,6 +326,31 @@ export default function QuizPage() {
       setHexDrawing(false)
     }
   }, [restoreHexState, sessionId, syncClock])
+
+  // 「错题洗牌」：每 10 秒由 HexEffects 触发一次，冷却/次数都由后端判定
+  const requestShuffle = useCallback(async () => {
+    if (hexIdRef.current !== 'wrong_shuffle') return
+    if (blockActiveRef.current || submittingRef.current) return
+    const attemptId = attemptIdRef.current
+    if (!attemptId) return
+    try {
+      const data = await shuffleInfoQuizHex(sessionId, {
+        attempt_id: attemptId,
+        position: currentPositionRef.current || 1,
+      })
+      if (!data?.shuffle?.replaced) return
+      revisionRef.current = data.revision
+      const fresh = data.saved_answers || {}
+      answersRef.current = fresh
+      lastSavedRef.current = answerKey(fresh, backupAnswersRef.current)
+      setAnswers(fresh)
+      setQuestions((data.questions || []).map(item => ({ ...item, id: item.item_id })))
+      setShuffleNotice(`错题洗牌：第 ${data.shuffle.position} 题被换成了一道新题`)
+      window.setTimeout(() => setShuffleNotice(''), 4000)
+    } catch {
+      // 自动效果失败就当没发生，绝不打断学生答题
+    }
+  }, [sessionId])
 
   // 「注入！赌一把！」/「不了，老实答题」——每场只决定一次
   const chooseHexOptIn = async (inject) => {
@@ -320,7 +390,7 @@ export default function QuizPage() {
         if (lastSavedRef.current !== answerKey(answersRef.current, backupAnswersRef.current)) {
           throw new Error('请先成功保存答案，再使用海克斯。')
         }
-        const data = await useInfoQuizHex(sessionId, {
+        const data = await submitHexAction(sessionId, {
           attempt_id: attemptIdRef.current,
           revision: revisionRef.current,
           item_ids: itemIds,
@@ -571,6 +641,30 @@ export default function QuizPage() {
     scheduleAnswerSave(answersRef.current)
   }
 
+  // 「手滑」：点选项时按钮先躲开一次。用 pointerdown 而不是 hover，
+  // 机房平板没有鼠标悬停，触摸也走 pointer 事件。
+  const maybeSlip = (event, letter) => {
+    if (hexId !== 'slip' || slipDodges <= 0) return false
+    if (nowMs() < slipLockRef.current) return false
+    event.preventDefault()
+    event.stopPropagation()
+    slipLockRef.current = nowMs() + 450
+    slipDodgeRef.current = letter
+    setSlipSpots({ [letter]: slipShift() })
+    setSlipDodges(count => Math.max(0, count - 1))
+    setSlipHint(slipDodges > 1 ? `手滑了！还剩 ${slipDodges - 1} 次` : '手滑了！这次抓到了')
+    window.setTimeout(() => setSlipSpots({}), 620)
+    window.setTimeout(() => setSlipHint(''), 1600)
+    return true
+  }
+
+  // pointerdown 被取消后浏览器仍可能补一个 click，这里把它吃掉，避免误选
+  const consumeSlipDodge = (letter) => {
+    if (slipDodgeRef.current !== letter) return false
+    slipDodgeRef.current = ''
+    return true
+  }
+
   const handleSelect = (questionId, option) => {
     if (submitting || timeLeft === 0 || blockState.active || hexActionRef.current) return
     if (hexId === 'double_insurance' && backupTarget === questionId) {
@@ -687,6 +781,9 @@ export default function QuizPage() {
   const reviewPage = interaction.review?.item_id
     ? pageIndexOf(pages, interaction.review.item_id)
     : -1
+  const spotPage = interaction.spot_check?.item_id
+    ? pageIndexOf(pages, interaction.spot_check.item_id)
+    : -1
   const choosingBackup = hexId === 'double_insurance' && q?.id === backupTarget
   const hexActionsDisabled = submitting || timeLeft === 0 || blockState.active || hexBusy
   const showingHexOverlay = !hexReady && (hexChoosing || hexDrawing || Boolean(hexCard))
@@ -738,12 +835,19 @@ export default function QuizPage() {
             patchFx,
             setBlocked,
             jumpToFirst: () => setCurrentIdx(0),
+            requestShuffle,
           }}
         />
       )}
 
       {/* 视觉类遮罩 */}
       {fx.blackout && <div className="hex-veil hex-veil-black" aria-hidden="true" />}
+
+      {(slipHint || shuffleNotice) && (
+        <div className="hex-toast" role="status" aria-live="polite">
+          {slipHint || shuffleNotice}
+        </div>
+      )}
       {hexId === 'low_battery' && <div className="hex-dim" style={{ opacity: dimOpacity }} aria-hidden="true" />}
       {blockState.active && hexId !== 'delayed_result' && (
         <div className={`hex-veil ${hexId === 'buffering' ? 'hex-veil-buffer' : 'hex-veil-frost'}`}>
@@ -807,7 +911,7 @@ export default function QuizPage() {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {hexReady && hexCard && meta && (
-              <HexCardDetails card={hexCard} meta={meta} />
+              <HexCardDetails card={hexCard} meta={meta} params={timeEffect.params || {}} />
             )}
             {hexReady && timeLeft !== null && <div style={{ fontSize: '1.4rem', fontWeight: 700, color: timeLeft < 60 ? '#e53e3e' : '#11998e', fontVariantNumeric: 'tabular-nums' }}><Clock size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />{formatTime(timeLeft)}</div>}
           </div>
@@ -835,7 +939,20 @@ export default function QuizPage() {
             </span>
             <span>{choiceAnswered} / {questions.length} 已答</span>
           </div>
-          <div style={{ height: 6, background: '#e0e0e0', borderRadius: 3 }}><div style={{ height: '100%', width: `${pages.length ? ((pageIndex + 1) / pages.length) * 100 : 0}%`, background: 'linear-gradient(90deg, #11998e, #38ef7d)', borderRadius: 3 }} /></div>
+          <div style={{ height: 6, background: hexId === 'energy_bar' ? '#f4ead2' : '#e0e0e0', borderRadius: 3, overflow: 'hidden' }}>
+            <div
+              className={hexId === 'energy_bar' ? 'hex-energy-fill' : undefined}
+              style={{
+                height: '100%',
+                width: `${pages.length ? ((pageIndex + 1) / pages.length) * 100 : 0}%`,
+                background: hexId === 'energy_bar'
+                  ? 'linear-gradient(90deg, #e8a11b, #ffd76e, #f7c14b)'
+                  : 'linear-gradient(90deg, #11998e, #38ef7d)',
+                borderRadius: 3,
+                transition: 'width 0.4s ease',
+              }}
+            />
+          </div>
         </div>
 
         {pageItems.length > 0 && <div style={{ background: '#fff', borderRadius: 12, padding: 24, boxShadow: '0 2px 12px rgba(0,0,0,0.08)', marginBottom: 16 }}>
@@ -852,6 +969,12 @@ export default function QuizPage() {
             const options = optionsOf(item)
             const excludedOptions = interaction.excluded_options?.[item.id] || []
             const fontSize = fx.fontSize[item.id] || null
+            // 「语感提示」：每题里最长的那个选项挂一枚趣味标记，与正确答案无关
+            const longestOption = hexId === 'gut_feeling' && options.length
+              ? options.reduce((best, cur) => (
+                String(cur.text || '').length > String(best.text || '').length ? cur : best
+              ), options[0]).letter
+              : null
             return (
               <div
                 key={item.id}
@@ -867,7 +990,20 @@ export default function QuizPage() {
                   </p>
                 )}
                 <div style={{ fontSize: fontSize ? `${fontSize}px` : '0.95rem', color: '#333', lineHeight: 1.7, marginBottom: 20, fontFamily: fx.font || undefined }}>
-                  <span style={{ fontWeight: 700, color: '#11998e', marginRight: 8 }}>Q{item.position || subIndex + 1}.</span>
+                  <span style={{
+                    fontWeight: 700,
+                    marginRight: 8,
+                    color: hexId === 'gold_numbers' ? '#8a5c0d' : '#11998e',
+                    ...(hexId === 'gold_numbers'
+                      ? {
+                        padding: '0 6px',
+                        borderRadius: 6,
+                        border: '1.5px solid #e0a63a',
+                        background: 'linear-gradient(180deg, #fffaee, #fbedcb)',
+                        boxShadow: '0 1px 3px rgba(200,140,20,0.28)',
+                      }
+                      : null),
+                  }}>Q{item.position || subIndex + 1}.</span>
                   <RichQuestionText value={textOf(item) || ''} inline />
                   {hexId === 'core_bet' && betCandidates.includes(item.id) && <span className="hex-tag">中 / 难题</span>}
                   {hexId === 'mark_doubt' && (
@@ -894,11 +1030,19 @@ export default function QuizPage() {
                           type="button"
                           disabled={hexActionsDisabled || excluded || (choosingBackup && selected)}
                           aria-pressed={choosingBackup ? backup : selected}
-                          onClick={() => handleSelect(item.id, opt)}
-                          style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 16px', borderRadius: 8, border: selected ? '2px solid #11998e' : backup ? '2px solid #8d5cc8' : '2px solid #e0e0e0', background: selected ? '#e8f8f5' : backup ? '#f5ecff' : '#fff', cursor: excluded ? 'not-allowed' : 'pointer', textAlign: 'left', fontSize: '0.9rem', color: '#333', opacity: excluded ? 0.52 : 1 }}
+                          onPointerDown={event => maybeSlip(event, opt)}
+                          onClick={() => {
+                            // 手滑躲开的那一下不能算选中
+                            if (consumeSlipDodge(opt)) return
+                            handleSelect(item.id, opt)
+                          }}
+                          style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 16px', borderRadius: 8, border: selected ? '2px solid #11998e' : backup ? '2px solid #8d5cc8' : '2px solid #e0e0e0', background: selected ? '#e8f8f5' : backup ? '#f5ecff' : '#fff', cursor: excluded ? 'not-allowed' : 'pointer', textAlign: 'left', fontSize: '0.9rem', color: '#333', opacity: excluded ? 0.52 : 1, transform: slipSpots[opt] ? `translate(${slipSpots[opt].x}px, ${slipSpots[opt].y}px)` : undefined, transition: 'transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.2)', willChange: hexId === 'slip' ? 'transform' : undefined }}
                         >
                           <span style={{ width: 26, height: 26, borderRadius: '50%', background: selected ? '#11998e' : '#e0e0e0', color: selected ? '#fff' : '#666', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, flexShrink: 0 }}>{opt}</span>
                           <span>{text}</span>
+                          {hexId === 'gut_feeling' && opt === longestOption && (
+                            <span className="hex-option-label hex-gut-tag" title="与正确答案无关">语感标</span>
+                          )}
                           {excluded && <span className="hex-option-label">已排除</span>}
                           {hexId === 'double_insurance' && (selected || backup) && (
                             <span className="hex-option-label">{selected ? '主选' : '备选'}</span>
@@ -934,6 +1078,7 @@ export default function QuizPage() {
           interaction={interaction}
           onUse={handleHexAction}
           reviewPosition={reviewPage + 1}
+          spotPosition={spotPage + 1}
           goToQuestion={() => goTo(reviewPage)}
           disabled={hexActionsDisabled}
           hasAnswered={Object.keys(answers).length > 0}

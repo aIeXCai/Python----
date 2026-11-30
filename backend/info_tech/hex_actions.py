@@ -42,17 +42,37 @@ def use_interactive_hex(user, session_id, attempt_id, revision, item_ids):
             if not any(items[item_id].get('difficulty') in ('medium', 'hard') for item_id in item_ids):
                 raise HexError('invalid_hex_selection', '至少选择一道中题或难题', 400)
             interaction['picked_item_ids'] = item_ids
-        elif card in ('lamp', 'double_choice'):
+        elif card in ('lamp', 'double_choice', 'single_mine'):
             if len(item_ids) != 1:
                 raise HexError('invalid_hex_selection', '请选择一道题', 400)
             item_id = item_ids[0]
             excluded = dict(interaction.get('excluded_options', {}))
-            if item_id in excluded or len(excluded) >= (2 if card == 'lamp' else 1):
+            max_items = 2 if card == 'lamp' else 1
+            picks = 2 if card == 'double_choice' else 1
+            if item_id in excluded or len(excluded) >= max_items:
                 raise HexError('hex_already_used', '这道题已排除过，或次数已用完', 409)
             item = items[item_id]
+            current = answers.get(item_id)
             wrong_options = [option for option in item['options'] if option != item['correct_option']]
-            excluded[item_id] = sorted(_rng().sample(wrong_options, 1 if card == 'lamp' else 2))
+            # 不要排除学生已经选中的那个选项，否则他自己的答案会突然变成「已排除」
+            candidates = [option for option in wrong_options if option != current]
+            if len(candidates) < picks:
+                candidates = wrong_options
+            excluded[item_id] = sorted(_rng().sample(candidates, picks))
             interaction['excluded_options'] = excluded
+        elif card == 'spot_check':
+            # 只告诉「对不对」，绝不透露正确选项是哪个。
+            if len(item_ids) != 1:
+                raise HexError('invalid_hex_selection', '请选择一道已作答的题', 400)
+            if interaction.get('spot_check'):
+                raise HexError('hex_already_used', '检查机会已经使用', 409)
+            item_id = item_ids[0]
+            if not answers.get(item_id):
+                raise HexError('hex_no_answers', '请先作答这道题', 400)
+            interaction['spot_check'] = {
+                'item_id': item_id,
+                'correct': answers[item_id] == items[item_id]['correct_option'],
+            }
         elif card in ('omniscient', 'red_alert'):
             if item_ids:
                 raise HexError('invalid_hex_selection', '本卡检查全卷已答题目', 400)

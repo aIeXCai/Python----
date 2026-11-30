@@ -1106,3 +1106,135 @@ body:has(.hex-overlay[open]) { overflow: hidden; }
   .hex-optin-motes { display: none; }
   .hex-optin-glow { animation: none; opacity: 0.55; }
 }
+
+/* ── 金色「完全鸡肋」装饰 ─────────────────────────────────────────────
+   这 6 张卡不参与任何计分与结算，只改表现。全部只动 transform / opacity，
+   开启「减弱动态效果」时自动回落到静态样式。 */
+
+/* 语感提示：每题最长选项挂一枚标记，与正确答案无关 */
+.hex-gut-tag {
+  background: #fff4d8;
+  color: #8a5c0d;
+  border: 1px dashed #e0b356;
+  font-weight: 600;
+}
+
+/* 满格能量：金色进度条上流过一道高光 */
+.hex-energy-fill {
+  position: relative;
+  overflow: hidden;
+}
+
+.hex-energy-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+  transform: translateX(-100%);
+  animation: hex-energy-flow 2.4s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes hex-energy-flow {
+  to { transform: translateX(100%); }
+}
+
+/* 金色印章：盖在分数环右下角 */
+.hex-gold-seal {
+  position: absolute;
+  right: -18px;
+  bottom: -4px;
+  padding: 5px 10px;
+  border: 2px solid #c9922a;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #fff6dd, #f7d98a);
+  color: #8a5c0d;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  box-shadow: 0 2px 8px rgba(180, 120, 20, 0.28);
+  transform: rotate(-12deg);
+  animation: hex-seal-stamp 0.7s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  pointer-events: none;
+}
+
+@keyframes hex-seal-stamp {
+  from { opacity: 0; transform: rotate(-24deg) scale(1.6); }
+  to { opacity: 1; transform: rotate(-12deg) scale(1); }
+}
+
+/* 交卷礼花：一小簇金色纸片从卡片顶部落下，两轮后停下 */
+.hex-confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hex-confetti i {
+  position: absolute;
+  top: -14px;
+  left: calc((var(--i) + 0.5) * 7%);
+  width: 7px;
+  height: 12px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #ffd76e, #e8a11b);
+  opacity: 0;
+  animation: hex-confetti-fall 2.6s ease-in calc(var(--i) * 0.11s) 2;
+}
+
+.hex-confetti i:nth-child(3n) {
+  background: linear-gradient(180deg, #ffe9a8, #d98b1c);
+}
+
+.hex-confetti i:nth-child(3n + 1) {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.hex-confetti i:nth-child(4n) {
+  background: linear-gradient(180deg, #fff3d0, #c98a2a);
+}
+
+@keyframes hex-confetti-fall {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0deg); }
+  10% { opacity: 1; }
+  60% { transform: translate3d(12px, 150px, 0) rotate(180deg); opacity: 1; }
+  100% { transform: translate3d(-8px, 280px, 0) rotate(360deg); opacity: 0; }
+}
+
+/* 卡片说明里的幸运数字 */
+.hex-lucky-number {
+  font-size: 15px;
+  color: #8a5c0d;
+}
+
+/* 「手滑」「错题洗牌」的即时提示：右下角浮起，不占版面 */
+.hex-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 96px;
+  z-index: 60;
+  max-width: 300px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(32, 36, 44, 0.94);
+  color: #f4f1e8;
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+  animation: hex-toast-in 180ms ease-out;
+}
+
+@keyframes hex-toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hex-energy-fill::after { animation: none; opacity: 0; }
+  .hex-confetti { display: none; }
+  .hex-gold-seal { animation: none; }
+  .hex-toast { animation: none; }
+}

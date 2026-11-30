@@ -1,7 +1,7 @@
 export default function QuizHexActions({
   cardId, question, answer, backups, choosingBackup, onChooseBackup, onClearBackup,
   betCandidates, betDraft, onToggleBet, interaction, onUse, goToQuestion, reviewPosition, disabled,
-  swapOffer, swapDraft, onToggleSwap, hasAnswered,
+  swapOffer, swapDraft, onToggleSwap, hasAnswered, spotPosition,
 }) {
   if (!question) return null
   const id = question.id
@@ -38,13 +38,26 @@ export default function QuizHexActions({
         确认押注
       </button>
     </>
-  } else if (cardId === 'lamp' || cardId === 'double_choice') {
-    const uses = (cardId === 'lamp' ? 2 : 1) - Object.keys(excluded).length
+  } else if (cardId === 'lamp' || cardId === 'double_choice' || cardId === 'single_mine') {
+    const maxItems = cardId === 'lamp' ? 2 : 1
+    const uses = maxItems - Object.keys(excluded).length
     message = excluded[id] ? '本题已排除错误选项。' : `还可排除 ${uses} 道题的错误选项。`
     actions = <button type="button" disabled={disabled || Boolean(excluded[id]) || uses <= 0} onClick={() => onUse([id])}>
-      {cardId === 'lamp' ? '排除一个选项' : '排除两个选项'}
+      {cardId === 'double_choice' ? '排除两个选项' : '排除一个选项'}
     </button>
-  } else if (['easy_shuffle', 'same_tier_swap', 'downgrade'].includes(cardId)) {
+  } else if (cardId === 'spot_check') {
+    const checked = interaction.spot_check
+    if (checked) {
+      const sameItem = checked.item_id === id
+      message = sameItem
+        ? (checked.correct ? '这道题的答案是对的，保持住。' : '这道题的答案不对，再想想。')
+        : `已核验第 ${spotPosition || '?'} 题：${checked.correct ? '当时答案是对的' : '当时答案是错的'}。`
+      actions = null
+    } else {
+      message = answer ? '只告诉你对不对，不说正确选项。确认要核验这道题吗？' : '先选一个答案，才有东西可核验。'
+      actions = <button type="button" disabled={disabled || !answer} onClick={() => onUse([id])}>核验本题</button>
+    }
+  } else if (['easy_shuffle', 'same_tier_swap', 'downgrade', 'easy_swap_gold'].includes(cardId)) {
     const replaced = interaction.replaced_positions
     const blocked = cardId === 'easy_shuffle' && hasAnswered
     const chosen = swapDraft.includes(id)
@@ -74,7 +87,7 @@ export default function QuizHexActions({
   }
 
   return (
-    <section className="hex-quiz-actions" aria-label="紫色海克斯操作">
+    <section className="hex-quiz-actions" aria-label="海克斯操作">
       <p role="status">{message}</p>
       {actions && <div>{actions}</div>}
     </section>

@@ -8,25 +8,6 @@ import { getInfoQuizResult } from '../../../api/info.js'
 import { Loader, ArrowLeft, Award } from 'lucide-react'
 import { RARITY_META } from './hexEffects.js'
 
-async function copyText(text) {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch { /* 降级到 execCommand */ }
-  const area = document.createElement('textarea')
-  area.value = text
-  area.style.position = 'fixed'
-  area.style.opacity = '0'
-  document.body.appendChild(area)
-  area.select()
-  let ok = false
-  try { ok = document.execCommand('copy') } catch { ok = false }
-  document.body.removeChild(area)
-  return ok
-}
-
 export default function QuizResult() {
   const { sessionId } = useParams()
 
@@ -36,7 +17,6 @@ export default function QuizResult() {
   const [username, setUsername] = useState('')
   const [grade, setGrade] = useState('')
   const [classNum, setClassNum] = useState('')
-  const [copyTip, setCopyTip] = useState('')
 
   useEffect(() => {
     const raw = localStorage.getItem('user')
@@ -110,6 +90,8 @@ export default function QuizResult() {
       <main className="main-content" style={{ maxWidth: 680 }}>
         {/* 成绩总览 */}
         <div style={{
+          position: 'relative',
+          overflow: 'hidden',
           background: '#fff',
           borderRadius: 16,
           padding: '32px',
@@ -117,6 +99,13 @@ export default function QuizResult() {
           boxShadow: '0 4px 20px rgba(0,0,0,0.1)',
           marginBottom: 24,
         }}>
+          {hexCard?.id === 'confetti' && (
+            <span className="hex-confetti" aria-hidden="true">
+              {Array.from({ length: 14 }, (_, index) => (
+                <i key={index} style={{ '--i': index }} />
+              ))}
+            </span>
+          )}
           <h2 style={{ margin: '0 0 8px', fontSize: '1.2rem', color: '#333' }}>{quiz_title}</h2>
           <p style={{ margin: '0 0 24px', color: '#888', fontSize: '0.85rem' }}>
             提交时间：{submitted_at ? new Date(submitted_at).toLocaleString('zh-CN') : '-'}
@@ -148,6 +137,9 @@ export default function QuizResult() {
                 <span style={{ fontSize: '2rem', fontWeight: 800, color: getScoreClass(safeScore) }}>{safeScore}</span>
                 <span style={{ fontSize: '0.75rem', color: '#888' }}>分</span>
               </div>
+              {hexCard?.id === 'gold_seal' && (
+                <span className="hex-gold-seal" aria-label="已完成印章">已完成</span>
+              )}
             </div>
 
             {/* 统计数字 */}
@@ -201,6 +193,11 @@ export default function QuizResult() {
               本场海克斯：{hexCard.name}；上方为最终成绩
             </p>
           )}
+          {hexCard?.id === 'lucky_number' && hex?.lucky_number != null && (
+            <p style={{ margin: '6px 0 0', fontSize: 13, color: '#8a5a10' }}>
+              今日幸运数字：<strong style={{ fontSize: 16 }}>{hex.lucky_number}</strong>
+            </p>
+          )}
           {hex?.full_score_awarded && (
             <p style={{ margin: '6px 0 0', fontSize: 13, color: '#53388d' }}>
               满分通行证已生效。本次按 100 分结算，答题统计保留实际答对题数。
@@ -219,6 +216,11 @@ export default function QuizResult() {
           {Number(hex?.purple_bonus_points) > 0 && (
             <p style={{ margin: '6px 0 0', fontSize: 14, fontWeight: 700, color: '#53388d' }}>
               紫色海克斯奖励已到账：+{Number(hex.purple_bonus_points)} 积分
+            </p>
+          )}
+          {Number(hex?.gold_bonus_points) > 0 && (
+            <p style={{ margin: '6px 0 0', fontSize: 14, fontWeight: 700, color: '#8a5a10' }}>
+              金色海克斯奖励已到账：+{Number(hex.gold_bonus_points)} 积分
             </p>
           )}
           {hex?.redraw_coupon_awarded && (
@@ -270,22 +272,6 @@ export default function QuizResult() {
             return notes.length ? { ...review, notes } : review
           })
 
-          const copyWrongCards = async () => {
-            const plain = value => String(value || '').replace(/<[^>]+>/g, '').trim()
-            const lines = [`【错题卡】${quiz_title}`]
-            withNotes.forEach((review, index) => {
-              const tag = review.scenario?.name ? `［${review.scenario.name}］` : ''
-              lines.push(`${index + 1}. ${tag}${plain(review.text)}`)
-              ;(review.rows || [])
-                .filter(row => !row.ok && row.picked !== false)
-                .forEach(row => lines.push(`   你的：${row.your || '未作答'}｜正确：${row.correct}`))
-              if (review.explanation) lines.push(`   解析：${plain(review.explanation)}`)
-            })
-            const ok = await copyText(lines.join('\n'))
-            setCopyTip(ok ? '已复制到剪贴板' : '复制失败，请手动选中')
-            window.setTimeout(() => setCopyTip(''), 2500)
-          }
-
           if (withNotes.length === 0) {
             if (reviews.length === 0) return null
             return (
@@ -306,14 +292,6 @@ export default function QuizResult() {
                 <span style={{ fontSize: 12, color: '#888' }}>
                   共 {withNotes.length} 道错题，按场景归类；操作题按小项给分，连线一对、匹配一空、排序一位各算一项
                 </span>
-                {hexCard?.id === 'wrong_collector' && (
-                  <>
-                    <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={copyWrongCards}>
-                      复制错题卡
-                    </button>
-                    {copyTip && <span style={{ fontSize: 12, color: '#0f6e56' }}>{copyTip}</span>}
-                  </>
-                )}
               </div>
               {groups.map(group => (
                 <ReviewGroupCard key={group.key} group={group} mode="student" />

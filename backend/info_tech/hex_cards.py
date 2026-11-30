@@ -25,6 +25,35 @@ NORMAL_RATE_TOTAL = 100 - PRISMATIC_RATE
 DEFAULT_GOLD_RATE = 33
 DEFAULT_PURPLE_RATE = 17
 
+# 金色三组分档（2026-11-25 定稿：很有用 55 / 有点用 35 / 完全鸡肋 10）。
+# 先按 33% 抽中金色，再按这组权重重抽一次分组，最后在组内可用卡里等概率取一张。
+GOLD_TIER_USEFUL = 'useful'
+GOLD_TIER_SOSO = 'soso'
+GOLD_TIER_MEH = 'meh'
+GOLD_TIER_WEIGHTS = {
+    GOLD_TIER_USEFUL: 55,
+    GOLD_TIER_SOSO: 35,
+    GOLD_TIER_MEH: 10,
+}
+GOLD_TIER_LABELS = {
+    GOLD_TIER_USEFUL: '很有用',
+    GOLD_TIER_SOSO: '有点用',
+    GOLD_TIER_MEH: '完全鸡肋',
+}
+
+# 固定额度的金色积分卡；错题返分与双倍积分按作答结果算，换卡回礼在抽卡时即时返还。
+GOLD_POINTS = {
+    'pass_supply': 25,
+    'eighty_catch': 45,
+    'mid_hard_bounty': 35,
+    'finish_medal': 50,
+}
+GOLD_REDRAW_GIFT_POINTS = 100
+GOLD_WRONG_REFUND_PER = 5
+GOLD_WRONG_REFUND_CAP = 25
+GOLD_DOUBLE_POINTS_MULTIPLIER = 2
+GOLD_DOUBLE_POINTS_CAP = 200
+
 PRISMATIC_POINTS = {'prism_jackpot': 1000, 'prism_class_joy': 300}
 PRISMATIC_FIVEFOLD_MULTIPLIER = 5
 PRISMATIC_FIVEFOLD_CAP = 500
@@ -35,7 +64,7 @@ EASY_MASTERY_MIN_QUESTIONS = 4
 ELITE_BOUNTY_MIN_SCORE = 90
 SELF_IMPROVEMENT_DELTA = 10
 REDRAW_COUPON_DISCOUNT = 50
-SWAP_CARDS = {'easy_shuffle', 'same_tier_swap', 'downgrade'}
+SWAP_CARDS = {'easy_shuffle', 'same_tier_swap', 'downgrade', 'easy_swap_gold'}
 
 # 预留：花费积分刷新一次海克斯。积分模块上线前该能力不可用。
 HEX_REDRAW_COST = 100
@@ -48,7 +77,7 @@ LAYER_SETTLE = 'C'
 LAYER_RESHAPE = 'D'
 
 
-def _card(card_id, name, rarity, effect, layer, implemented, params=None):
+def _card(card_id, name, rarity, effect, layer, implemented, params=None, tier=None):
     return {
         'id': card_id,
         'name': name,
@@ -57,6 +86,7 @@ def _card(card_id, name, rarity, effect, layer, implemented, params=None):
         'layer': layer,
         'implemented': implemented,
         'params': params or {},
+        'tier': tier,
     }
 
 
@@ -74,28 +104,72 @@ HEX_CARDS = [
     _card('prism_class_joy', '全班同喜', RARITY_PRISMATIC,
           '完成小测，你获得 300 积分，完成同场小测的其他同班同学各获得 20 积分', LAYER_SETTLE, True),
 
-    # ── 金色 · 现有卡池 ───────────────────────────────────────────────────
+    # ── 金色 · 很有用（15 张，2026-11-25 定稿） ───────────────────────────
     _card('death_immunity', '免死金牌', RARITY_GOLD,
-          '错 1 题仍按满分结算', LAYER_SETTLE, True),
-    _card('god_view', '上帝视角', RARITY_GOLD,
-          '交卷前告知是否全对（限 1 次）', LAYER_SERVER_PEEK, False),
-    _card('death_immunity_plus', '免死金牌·改', RARITY_GOLD,
-          '错误超 3 题时醒目提醒（限 1 次）', LAYER_SERVER_PEEK, False),
-    _card('barrage', '天降弹幕', RARITY_GOLD,
-          '每 20 秒飘一道未答题的正确答案，最多 3 道', LAYER_SERVER_PEEK, False,
-          {'max_reveal': 3}),
-    _card('time_reverse', '时间倒流', RARITY_GOLD,
-          '重做时题目与选项顺序保持不变', LAYER_RESHAPE, False),
-    _card('blind_box', '盲盒题', RARITY_GOLD,
-          '交卷前指定 5 题换成随机新题', LAYER_RESHAPE, False, {'swap_count': 5}),
-    _card('lazy_pass', '躺平特权', RARITY_GOLD,
-          '砍掉最后 3 道题，按剩余题数算分', LAYER_RESHAPE, False, {'skip_last': 3}),
-    _card('twin_question', '双胞胎题', RARITY_GOLD,
-          '指定 1 题，把另外 2 题改成与它一样', LAYER_RESHAPE, False, {'twin_count': 2}),
-    _card('wrong_collector', '错题收藏家', RARITY_GOLD,
-          '交卷后生成可复制的错题卡', LAYER_FRONTEND, True),
-    _card('easy_only', '简单模式', RARITY_GOLD,
-          '整卷替换为同范围的简单题', LAYER_RESHAPE, False),
+          '自动把一道已答错的题按答对计分', LAYER_SETTLE, True,
+          tier=GOLD_TIER_USEFUL),
+    _card('easy_buffer', '易题缓冲', RARITY_GOLD,
+          '一道已答错的易题拿回一半题分，最多加 5 分', LAYER_SETTLE, True,
+          {'credit_ratio': 0.5, 'cap_ratio': 0.05}, tier=GOLD_TIER_USEFUL),
+    _card('last_question_bonus', '末题红利', RARITY_GOLD,
+          '答对卷面最后一题，额外加 10 分', LAYER_SETTLE, True,
+          {'bonus': 10}, tier=GOLD_TIER_USEFUL),
+    _card('streak_bonus', '连对奖励', RARITY_GOLD,
+          '连续答对 3 道题，额外加 5 分', LAYER_SETTLE, True,
+          {'streak': 3, 'bonus': 5}, tier=GOLD_TIER_USEFUL),
+    _card('pass_supply', '及格补给', RARITY_GOLD,
+          '本次原始分达到 60，额外获得 25 积分', LAYER_SETTLE, True,
+          {'threshold': 60, 'points': 25}, tier=GOLD_TIER_USEFUL),
+    _card('eighty_catch', '八成到手', RARITY_GOLD,
+          '本次原始分达到 80，额外获得 45 积分', LAYER_SETTLE, True,
+          {'threshold': 80, 'points': 45}, tier=GOLD_TIER_USEFUL),
+    _card('mid_hard_bounty', '中难赏金', RARITY_GOLD,
+          '本卷答对至少一道中题或难题，额外获得 35 积分', LAYER_SETTLE, True,
+          {'points': 35}, tier=GOLD_TIER_USEFUL),
+    _card('wrong_refund', '错题返分', RARITY_GOLD,
+          '每答错 1 题返还 5 积分，最多 25 积分', LAYER_SETTLE, True,
+          {'per_wrong': GOLD_WRONG_REFUND_PER, 'cap': GOLD_WRONG_REFUND_CAP},
+          tier=GOLD_TIER_USEFUL),
+    _card('redraw_gift', '换卡回礼', RARITY_GOLD,
+          '获得 1 次免费刷新机会，并立即返还 100 积分', LAYER_SETTLE, True,
+          {'points': GOLD_REDRAW_GIFT_POINTS, 'free_redraws': 1},
+          tier=GOLD_TIER_USEFUL),
+    _card('hourglass', '加时沙漏', RARITY_GOLD,
+          '增加原定作答时间的 15%，最多 60 秒', LAYER_SETTLE, True,
+          {'time_bonus_ratio': 0.15, 'time_bonus_cap': 60}, tier=GOLD_TIER_USEFUL),
+    _card('single_mine', '单题排雷', RARITY_GOLD,
+          '任选一道题，排除一个错误选项', LAYER_SERVER_PEEK, True,
+          tier=GOLD_TIER_USEFUL),
+    _card('spot_check', '定点复核', RARITY_GOLD,
+          '任选一道已答题，核验当前答案对不对', LAYER_SERVER_PEEK, True,
+          tier=GOLD_TIER_USEFUL),
+    _card('easy_swap_gold', '熟题换挡', RARITY_GOLD,
+          '任选一道易题，换成未出现过的备用易题', LAYER_RESHAPE, True,
+          tier=GOLD_TIER_USEFUL),
+    _card('double_points', '双倍积分', RARITY_GOLD,
+          '完成小测，本场常规积分 ×2，最多 200 积分', LAYER_SETTLE, True,
+          {'multiplier': GOLD_DOUBLE_POINTS_MULTIPLIER, 'cap': GOLD_DOUBLE_POINTS_CAP},
+          tier=GOLD_TIER_USEFUL),
+    _card('finish_medal', '冲线奖章', RARITY_GOLD,
+          '在原定时长的前 80% 内完成且原始分达到 80，额外获得 50 积分', LAYER_SETTLE, True,
+          {'time_ratio': 0.8, 'threshold': 80, 'points': 50}, tier=GOLD_TIER_USEFUL),
+
+    # ── 金色 · 完全鸡肋（6 张，2026-11-25 定稿） ─────────────────────────
+    # 纯装饰：不改分数、积分、倒计时、题面，也不提供任何操作能力。
+    # 效果全部在前端表现层，服务端只负责让它们能被抽到。
+    _card('gut_feeling', '语感提示', RARITY_GOLD,
+          '每道题最长的那个选项带一枚趣味标记（与正确答案无关）', LAYER_FRONTEND, True,
+          tier=GOLD_TIER_MEH),
+    _card('gold_numbers', '金边题号', RARITY_GOLD,
+          '你的题号换上金边', LAYER_FRONTEND, True, tier=GOLD_TIER_MEH),
+    _card('lucky_number', '幸运数字', RARITY_GOLD,
+          '揭晓你的今日幸运数字', LAYER_SERVER_PEEK, True, tier=GOLD_TIER_MEH),
+    _card('confetti', '交卷礼花', RARITY_GOLD,
+          '交卷后放一小簇金色礼花', LAYER_FRONTEND, True, tier=GOLD_TIER_MEH),
+    _card('gold_seal', '金色印章', RARITY_GOLD,
+          '成绩页多一枚「已完成」金印', LAYER_FRONTEND, True, tier=GOLD_TIER_MEH),
+    _card('energy_bar', '满格能量', RARITY_GOLD,
+          '答题进度条换成金色能量条', LAYER_FRONTEND, True, tier=GOLD_TIER_MEH),
 
     # ── 紫色 · 现有卡池 ───────────────────────────────────────────────────
     _card('gale', '疾风', RARITY_PURPLE,
@@ -164,11 +238,12 @@ HEX_CARDS = [
     _card('mirror', '镜像世界', RARITY_GRAY,
           '每 30 秒左右翻转 5 秒', LAYER_FRONTEND, True),
     _card('slip', '手滑', RARITY_GRAY,
-          '点按钮后鼠标飞走', LAYER_FRONTEND, True),
+          '点选项时按钮会躲开，躲 3 次后恢复正常', LAYER_FRONTEND, True,
+          {'dodges': 3}),
     _card('reverse_luck', '反向欧气', RARITY_GRAY,
           '提交前先做 5 道算术题', LAYER_FRONTEND, True, {'questions': 5}),
     _card('wrong_shuffle', '错题洗牌', RARITY_GRAY,
-          '当前题每 10 秒自动换一道新题', LAYER_RESHAPE, False,
+          '每 10 秒把当前题换成一道新题，最多 8 次', LAYER_RESHAPE, True,
           {'interval': 10, 'per_item_limit': 3, 'session_limit': 8}),
     _card('back_to_top', '回到起点', RARITY_GRAY,
           '每 5 秒自动跳回第 1 题', LAYER_FRONTEND, True, {'interval': 5}),
@@ -181,7 +256,7 @@ HEX_CARDS = [
     _card('delayed_result', '延迟开奖', RARITY_GRAY,
           '提交后 25 秒才出成绩', LAYER_FRONTEND, True, {'delay': 25}),
     _card('question_sea', '题海无边', RARITY_GRAY,
-          '加 5 题，答对每题 +4 分，总分封顶 100', LAYER_RESHAPE, False,
+          '试卷多加 5 道题，答对每题额外 +4 分，总分封顶 100', LAYER_RESHAPE, True,
           {'extra': 5, 'bonus_per_question': 4}),
     _card('low_battery', '电量告急', RARITY_GRAY,
           '每 30 秒降低 10% 亮度，最低 20%', LAYER_FRONTEND, True,
@@ -227,6 +302,23 @@ def drawable_cards(disabled_ids=()):
     ]
 
 
+def gold_tier_weights(available_tiers):
+    """金色内部三组的归一化权重，只对当前真的有可用卡的分组分配。
+
+    某组一张可用卡都没有时（例如「有点用」还没开发完），它的 35% 会让给其余组，
+    而不是抽空。返回 None 表示没有可用的金色分组。
+    """
+    weights = {
+        tier: GOLD_TIER_WEIGHTS[tier]
+        for tier in available_tiers
+        if GOLD_TIER_WEIGHTS.get(tier)
+    }
+    total = sum(weights.values())
+    if total <= 0:
+        return None
+    return {tier: weight / total for tier, weight in weights.items()}
+
+
 def card_payload(card):
     """给学生端/老师端的安全卡面（不含内部实现标记以外的敏感信息）。"""
     return {
@@ -248,6 +340,8 @@ def catalog_payload():
             'rarity_label': RARITY_LABELS[card['rarity']],
             'effect': card['effect'],
             'implemented': card['implemented'],
+            'tier': card['tier'],
+            'tier_label': GOLD_TIER_LABELS.get(card['tier'], ''),
             'params': dict(card['params']),
         }
         for card in HEX_CARDS
