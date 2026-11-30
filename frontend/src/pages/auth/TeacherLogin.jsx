@@ -1,104 +1,73 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Sparkles, User, Lock, Briefcase, ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { login } from '../../api/index.js'
+import AuthLayout, { AuthErrorDialog, AuthField, AuthPassword } from './AuthLayout.jsx'
 
 export default function TeacherLogin() {
   const navigate = useNavigate()
-  const [form, setForm] = useState({ username: '', password: '' })
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
+  const [validation, setValidation] = useState(false)
   const [error, setError] = useState('')
+  const passwordRef = useRef(null)
 
-  const setF = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
-
-  const handleLogin = async (e) => {
-    e.preventDefault()
-    if (!form.username || !form.password) {
-      setError('请填写用户名和密码')
+  async function handleLogin(event) {
+    event.preventDefault()
+    if (loading || error) return
+    if (!username.trim() || !password) {
+      setValidation(true)
       return
     }
+    setValidation(false)
     setLoading(true)
-    setError('')
     try {
-      await login(form.username, form.password)
+      await login(username.trim(), password)
       navigate('/teacher/dashboard')
-    } catch (err) {
-      setError(err.message || '登录失败')
+    } catch (failure) {
+      setError(failure.message || '暂时无法登录，请稍后重试')
     } finally {
       setLoading(false)
     }
   }
 
+  function dismissError() {
+    setError('')
+    requestAnimationFrame(() => passwordRef.current?.focus())
+  }
+
   return (
-    <div className="login-page">
-      <div className="login-bg-grid" />
-
-      <a
-        onClick={() => navigate('/login')}
-        style={{
-          position: 'fixed', top: 24, left: 24,
-          display: 'flex', alignItems: 'center', gap: 6,
-          color: 'rgba(255,255,255,0.4)', cursor: 'pointer',
-          fontSize: 13, textDecoration: 'none', zIndex: 10,
-        }}
-      >
-        <ArrowLeft size={14} />
-        返回学生登录
-      </a>
-
-      <div className="main-container">
-        <div className="header">
-          <h1><Sparkles size={36} /> 白省修仙传</h1>
-          <p className="subtitle">教师后台管理</p>
-        </div>
-
-        <div className="form-card">
-          <div className="form-header">
-            <h2><Briefcase size={22} /> 教师登录</h2>
-            <p>管理学生和课程内容</p>
-          </div>
-
-          {error && <div className="error-msg">{error}</div>}
-
-          <form onSubmit={handleLogin}>
-            <div className="form-group">
-              <label>用户名</label>
-              <div className="input-wrapper">
-                <User size={16} />
-                <input
-                  type="text"
-                  placeholder="请输入用户名"
-                  value={form.username}
-                  onChange={setF('username')}
-                  autoComplete="username"
-                />
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label>密码</label>
-              <div className="input-wrapper">
-                <Lock size={16} />
-                <input
-                  type="password"
-                  placeholder="请输入密码"
-                  value={form.password}
-                  onChange={setF('password')}
-                  autoComplete="current-password"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              className={`btn btn-primary ${loading ? 'loading' : ''}`}
-              disabled={loading}
-            >
-              {loading ? '登录中...' : '教师登录'}
-            </button>
-          </form>
-        </div>
-      </div>
-    </div>
+    <AuthLayout
+      title="教师登录"
+      description="使用教师账号进入课程管理"
+      footer={<button type="button" onClick={() => navigate('/login')}><ArrowLeft size={15} /> 返回学生登录</button>}
+    >
+      <form onSubmit={handleLogin} noValidate>
+        {validation && <p className="auth-field-error auth-form-error" role="alert">请填写用户名和密码</p>}
+        <AuthField label="用户名">
+          {(input) => (
+            <input
+              {...input}
+              name="username"
+              placeholder="请输入用户名"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              autoComplete="username"
+            />
+          )}
+        </AuthField>
+        <AuthPassword
+          ref={passwordRef}
+          name="password"
+          placeholder="请输入密码"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="current-password"
+        />
+        <button className="auth-primary" type="submit" disabled={loading}>{loading ? '登录中…' : '教师登录'}</button>
+      </form>
+      {error && <AuthErrorDialog title="登录失败" message={error} onDismiss={dismissError} />}
+    </AuthLayout>
   )
 }

@@ -1,5 +1,10 @@
 import { useLayoutEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { getCurrentUser } from '../../api/index.js'
+import Navbar from '../../components/Navbar.jsx'
 import { typingApi, typingError } from '../../api/typing.js'
+import '../../assets/auth/brand.css'
+import './StudentTheme.css'
 
 function setCurrentAttempt(id) {
   const url = new URL(window.location.href)
@@ -10,6 +15,8 @@ function setCurrentAttempt(id) {
 
 export default function TypingStudent() {
   const frame = useRef(null)
+  const navigate = useNavigate()
+  const user = getCurrentUser()
 
   useLayoutEffect(() => {
     const controller = new AbortController()
@@ -20,6 +27,10 @@ export default function TypingStudent() {
       if (event.data?.channel !== 'typing-workspace') return
 
       const { id, action, data } = event.data
+      if (action === 'home') {
+        navigate('/course-select')
+        return
+      }
       const send = (value, error) => {
         if (!signal.aborted) {
           event.source.postMessage({ channel: 'typing-response', id, value, error }, event.origin)
@@ -88,14 +99,17 @@ export default function TypingStudent() {
       controller.abort()
       window.removeEventListener('message', handle)
     }
-  }, [])
+  }, [navigate])
 
   return (
-    <iframe
-      ref={frame}
-      title="打字登山"
-      src={`${import.meta.env.BASE_URL}typing-workspace/index.html`}
-      style={{ display: 'block', width: '100%', height: '100dvh', border: 0 }}
-    />
+    <div className="page-bg campus-student campus-typing-shell">
+      <Navbar username={user.display_name || user.username || ''} grade={user.grade} class_num={user.class_num} campusTheme />
+      <iframe
+        className="campus-typing-frame"
+        ref={frame}
+        title="打字登山"
+        src={`${import.meta.env.BASE_URL}typing-workspace/index.html`}
+      />
+    </div>
   )
 }

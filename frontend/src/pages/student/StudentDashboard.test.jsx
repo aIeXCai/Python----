@@ -156,7 +156,7 @@ describe('StudentDashboard.jsx', () => {
 
   it('renders AI course prompt text by default', async () => {
     renderDashboard()
-    await waitFor(() => expect(screen.getByText(/先完成老师发布的小测/)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/用 Python 完成课堂小测/)).toBeInTheDocument())
   })
 
   it('默认显示小测 Tab，并可在三个 AI 学习 Tab 间切换', async () => {

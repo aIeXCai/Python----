@@ -724,6 +724,11 @@ $('start').onclick=async()=>{
     notice(error.message);
   } finally {starting=false;}
 };
+$('back').addEventListener('click', event => {
+  if (parent === window || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  parent.postMessage({ channel: 'typing-workspace', action: 'home' }, location.origin);
+});
 $('peakInfo').onclick=openPeakInfo;
 $('peakDialog').onclose=focusInput;
 $('reviewResult').onclick=showResult;

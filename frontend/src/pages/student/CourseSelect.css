@@ -1,86 +1,120 @@
-/* ─── 两栏：左侧课程入口，右侧班级风云榜 ────────────────────────────── */
-/* 只用布局，不改积分条与榜单原有的外观 */
+.course-select-heading {
+  margin-bottom: 11px;
+  font-size: 1.25rem;
+}
+
 .select-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 22px;
   align-items: start;
 }
 
-/* 卡片列与右侧榜单顶部对齐（积分卡自带 28px 下边距） */
-.select-layout .course-card-grid { margin-top: 0; }
-
 .select-main { min-width: 0; }
-.select-aside { position: sticky; top: 24px; }
+.select-aside { position: sticky; top: 84px; }
+
+.course-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.course-card {
+  --course-accent: #286451;
+  --course-tint: #e4eee2;
+  --course-paper: #fffdf4;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 176px;
+  border: 1px solid var(--campus-line);
+  border-radius: 14px;
+  background: var(--course-paper);
+  color: var(--text-primary);
+  text-decoration: none;
+  box-shadow: var(--shadow);
+  transition: box-shadow .2s ease;
+}
+
+.course-card--info { --course-accent: #76541d; --course-tint: #f4ead3; }
+.course-card--typing { --course-accent: #315d69; --course-tint: #e5eef0; }
+.course-card:hover { box-shadow: var(--shadow-hover); }
+
+.course-card-artwork {
+  position: absolute;
+  z-index: -2;
+  inset: 0 0 0 auto;
+  width: 56%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--course-tint);
+}
+
+.course-card::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--course-paper) 43%, #fffdf4e8 47%, #fffdf43d 56%, transparent 64%);
+}
+
+.course-card-content {
+  display: flex;
+  width: 55%;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 13px 10px 12px 14px;
+}
+
+.course-card h3 { font-size: 1.1rem; line-height: 1.35; }
+.course-card p { margin-top: 4px; font-size: .8rem; line-height: 1.5; color: var(--text-secondary); }
+
+.course-card-footer {
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--campus-line);
+  color: var(--text-secondary);
+  font-size: .72rem;
+}
+
+.course-card-bests {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  line-height: 1.3;
+}
+
+.course-card-bests dt { font-size: .68rem; }
+.course-card-bests dd { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+
+.course-card-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 8px;
+  color: var(--course-accent);
+  font-size: .83rem;
+  font-weight: 750;
+}
+
+.course-card:hover .course-card-action { text-decoration: underline; text-underline-offset: 3px; }
 
 @media (max-width: 1080px) {
   .select-layout { grid-template-columns: 1fr; }
   .select-aside { position: static; }
 }
 
-.course-card-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-  margin-top: 32px;
-}
-
-.course-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-  padding: clamp(24px, 3vw, 40px) clamp(16px, 2.5vw, 32px);
-  border-radius: 16px;
-  background: var(--course-background);
-  color: #fff;
-  text-align: center;
-  text-decoration: none;
-  box-shadow: 0 8px 26px #29285242;
-  transition: transform .2s ease, box-shadow .2s ease;
-}
-
-.course-card--ai { --course-background: linear-gradient(135deg, #6179dd, #764ba2); }
-.course-card--info { --course-background: linear-gradient(135deg, #078b7e, #087c4a); }
-.course-card--typing { --course-background: linear-gradient(135deg, #3163b4, #147d94); }
-
-.course-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 12px 32px #29285266;
-}
-
-.course-card:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
-.course-card > svg { flex: none; margin-bottom: 16px; }
-.course-card h2 { margin: 0 0 12px; font-size: 1.5rem; }
-.course-card p { margin: 0 0 20px; font-size: .95rem; line-height: 1.6; }
-
-.course-card-footer {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  min-height: 60px;
-  margin-top: auto;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #ffffff26;
-  font-size: .88rem;
-}
-
-.course-card-bests {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: 100%;
-  margin: 0;
-}
-
-.course-card-bests > div + div { border-left: 1px solid #ffffff59; }
-.course-card-bests dt { font-size: .8rem; }
-.course-card-bests dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
-
-/* 卡片收窄后仍保持一行三张：只在手机宽度才改成单列 */
-@media (max-width: 600px) {
+@media (max-width: 650px) {
   .course-card-grid { grid-template-columns: 1fr; }
+  .course-card { min-height: 156px; }
 }
+
 @media (prefers-reduced-motion: reduce) {
   .course-card { transition: none; }
 }

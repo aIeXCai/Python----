@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Trophy, CheckCircle, BarChart2, BookOpen, RefreshCw, Loader, FileText, Clock, Code2, Sparkles } from 'lucide-react'
 import Navbar from '../../components/Navbar.jsx'
+import StudentWelcome from './StudentWelcome.jsx'
 import PointsCard from '../../components/PointsCard.jsx'
 import PointsBoard from '../../components/PointsBoard.jsx'
 import PointsLedger from '../../components/PointsLedger.jsx'
@@ -172,32 +173,18 @@ export default function StudentDashboard() {
     && (!practiceUnit || problem.unit_name === practiceUnit))
 
   const isInfo = getCourse() === 'info'
-  const themeVars = isInfo
-    ? { '--primary': '#11998e', '--secondary': '#38ef7d', '--bg-gradient': 'linear-gradient(135deg, #11998e 0%, #38ef7d 100%)' }
-    : { '--primary': '#667eea', '--secondary': '#764ba2', '--bg-gradient': 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' }
+  const courseTheme = isInfo ? 'info' : 'ai'
 
   return (
-    <div className="page-bg" style={themeVars}>
-      <Navbar username={username} grade={grade} class_num={classNum} />
+    <div className="page-bg campus-student" data-course={courseTheme}>
+      <Navbar username={username} grade={grade} class_num={classNum} campusTheme />
 
       <main className="main-content">
-        {/* 欢迎区 */}
-        <div className="welcome-section">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <h1>欢迎回来，{username}！</h1>
-            <span className="course-badge" style={{
-              background: 'var(--bg-gradient)',
-              color: '#fff',
-              padding: '4px 14px',
-              borderRadius: '20px',
-              fontSize: '0.85rem',
-              fontWeight: 600,
-            }}>
-              {isInfo ? '信息科技课' : '人工智能课'}
-            </span>
-          </div>
-          <p>{isInfo ? '选择一个单元小测来检验你的学习成果吧！' : '先完成老师发布的小测，也可以继续从题库中练习编程。'}</p>
-        </div>
+        <StudentWelcome
+          username={username}
+          course={courseTheme}
+          description={isInfo ? '完成单元小测，练习选择题和场景操作题。' : '用 Python 完成课堂小测、题库挑战和自由练习。'}
+        />
 
         {breakthrough ? (
           <div className="points-breakthrough" role="status">
@@ -247,7 +234,7 @@ export default function StudentDashboard() {
           <div className="problems-section">
             <div className="section-header">
               <h2><FileText size={24} /> 小测</h2>
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div className="campus-section-actions">
                 <button className="refresh-btn" onClick={() => navigate('/course-select')}>
                   🔄 切换课程
                 </button>
@@ -329,7 +316,7 @@ export default function StudentDashboard() {
           <div className="problems-section ai-dashboard-panel" id="ai-quizzes-panel" role="tabpanel" aria-labelledby="ai-dashboard-tab-quizzes">
             <div className="section-header">
               <h2><FileText size={24} /> 我的小测</h2>
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div className="campus-section-actions">
                 <button className="refresh-btn" onClick={() => navigate('/course-select')}>🔄 切换课程</button>
                 <button className="refresh-btn" onClick={fetchData}><RefreshCw size={16} /> 重新整理</button>
               </div>
@@ -363,7 +350,7 @@ export default function StudentDashboard() {
           <div className="problems-section ai-dashboard-panel" id="ai-practice-panel" role="tabpanel" aria-labelledby="ai-dashboard-tab-practice">
             <div className="section-header">
               <h2><BookOpen size={24} /> 题库练习</h2>
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div className="campus-section-actions">
                 <select aria-label="练习单元筛选" value={practiceUnit} onChange={event => setPracticeUnit(event.target.value)} className="refresh-btn"><option value="">全部单元</option>{practiceUnits.map(unit => <option key={unit}>{unit}</option>)}</select>
                 <select aria-label="练习难度筛选" value={practiceDifficulty} onChange={event => setPracticeDifficulty(event.target.value)} className="refresh-btn"><option value="">全部难度</option>{[...new Set(problems.map(problem => problem.difficulty).filter(Boolean))].map(value => <option key={value}>{value}</option>)}</select>
                 <button className="refresh-btn" onClick={() => navigate('/course-select')}>
