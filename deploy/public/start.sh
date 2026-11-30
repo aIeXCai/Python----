@@ -124,6 +124,23 @@ fi
 echo "[start] 迁移数据库"
 "$PY" manage.py migrate --noinput
 
+# 一次性：关闭存量小测的海克斯抽卡。
+# 原因：QuizSession.hex_enabled 的模型默认值是 True，迁移 0009 给所有历史小测都填了 True，
+# 学生一进纯选择题小测就会抽卡。这里只改「已有记录」，用标记文件保证只执行一次，
+# 之后教师在后台手动开启的小测不会被后续发布重新关闭。
+HEX_FLAG="$DATA/.hex_off_v1"
+if [ ! -f "$HEX_FLAG" ]; then
+    if "$PY" manage.py shell -c "
+from info_tech.models import QuizSession
+n = QuizSession.objects.filter(hex_enabled=True).update(hex_enabled=False)
+print('[start] 已关闭存量小测的海克斯：%d 场' % n)
+"; then
+        printf 'done\n' > "$HEX_FLAG"
+    else
+        echo "[start] ⚠️ 关闭存量海克斯失败，下次启动重试"
+    fi
+fi
+
 # 排障产物：只写「密钥是否一致」和「可解密条数」，不写密钥指纹、不写任何密钥原文。
 # 线上无法直接看日志时，用它确认「脚本是否被更新」「seed 密钥是否随包上传」。
 DIAG="$ROOT/web/__boot_diag.txt"
