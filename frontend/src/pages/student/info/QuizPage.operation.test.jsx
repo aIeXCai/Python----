@@ -19,6 +19,7 @@ vi.mock('../../../api/info.js', () => ({
   skipInfoQuizHexQuestion: vi.fn(),
   clearInfoQuizHexSkip: vi.fn(),
   drawInfoQuizHex: vi.fn(),
+  optInInfoQuizHex: vi.fn(),
   useInfoQuizHex: vi.fn(),
 }))
 

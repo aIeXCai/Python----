@@ -53,12 +53,14 @@ body:has(.hex-overlay[open]) { overflow: hidden; }
 }
 
 .hex-error {
+  max-width: 340px;
   font-size: 13px;
-  color: #c53030;
-  background: #fff5f5;
-  border-radius: 8px;
-  padding: 10px 12px;
-  margin-top: 12px;
+  color: #ffb4b4;
+  background: rgba(197, 48, 48, 0.18);
+  border: 1px solid rgba(255, 120, 120, 0.34);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin: 12px auto 0;
 }
 
 /* 答题页右上角的常驻卡角标 */
@@ -717,4 +719,390 @@ body:has(.hex-overlay[open]) { overflow: hidden; }
   margin: 0 0 16px;
   color: #60378b;
   font-size: 13px;
+}
+
+/* ── 首次作答前的「是否注入海克斯能量」选择 ──
+   视觉：深空紫黑底 + 悬浮六边形能量核心，裂纹外泄金紫光束（静态插画，
+   素材见 src/assets/hex/hex-optin-bg.webp）。文案与按钮全部由 DOM 渲染，
+   这样可聚焦、可禁用、文字不随缩放糊掉；再用一层呼吸光模拟能量脉动。 */
+.hex-optin-stage {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(16px, 3vh, 32px);
+  width: 100%;
+  min-height: calc(100vh - 32px);
+  min-height: calc(100dvh - 32px);
+  padding: clamp(20px, 5vh, 56px) 6px clamp(20px, 4vh, 44px);
+  text-align: center;
+  /* 入场：整体从略小、略透明浮起来。缩放只给到 0.985，
+     避免四周露出 dialog 底色、也避免文字在放大过程中发虚。 */
+  animation: hex-optin-enter 620ms cubic-bezier(0.16, 0.72, 0.24, 1) both;
+}
+
+@keyframes hex-optin-enter {
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.hex-optin-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -4;
+  background: #080a12 url('../../../assets/hex/hex-optin-bg.webp') center / cover no-repeat;
+  pointer-events: none;
+  /* 镜头缓推：只动 transform，走进合成层，不重绘也不触发回流。
+     因为底图是 cover 铺满的，放大 1.02~1.12 不会露边。
+     16s 一个来回 —— 再慢第一眼就看不出在动了。 */
+  animation: hex-optin-drift 16s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes hex-optin-drift {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to { transform: scale(1.12) translate3d(-1.4%, 1.8%, 0); }
+}
+
+/* 中央涡旋自转。用 conic-gradient 画出疏密不均的弧带，靠 rotate 转起来最像
+   「能量在搅动」；mask 把边缘吃掉，避免出现一个硬边的圆盘。
+   rotate 同样是合成层变换，不重绘 gradient。 */
+.hex-optin-aura {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  z-index: -3;
+  width: min(42vw, 360px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(184, 118, 255, 0) 0deg,
+    rgba(184, 118, 255, 0.3) 58deg,
+    rgba(255, 206, 120, 0.16) 126deg,
+    rgba(140, 90, 255, 0) 198deg,
+    rgba(184, 118, 255, 0.24) 284deg,
+    rgba(184, 118, 255, 0) 360deg
+  );
+  -webkit-mask-image: radial-gradient(circle, transparent 24%, #000 50%, transparent 76%);
+  mask-image: radial-gradient(circle, transparent 24%, #000 50%, transparent 76%);
+  pointer-events: none;
+  /* 自转 + 呼吸。旋转写在 transform 里，脉动用独立的 scale 属性叠加，
+     两者互不覆盖，仍是纯合成层变换。 */
+  animation:
+    hex-optin-swirl 13s linear infinite,
+    hex-optin-aura-pulse 5.4s ease-in-out infinite;
+  will-change: transform, scale;
+}
+
+@keyframes hex-optin-swirl {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+@keyframes hex-optin-aura-pulse {
+  0%, 100% { scale: 0.94; opacity: 0.72; }
+  50% { scale: 1.1; opacity: 1; }
+}
+
+/* 星点：用 box-shadow 一次性把一整片星星「画」进图层，之后只动 opacity 与极小的
+   scale，所以哪怕三四十个点也只付一次绘制成本。两层错开相位，不会整片同频闪。 */
+.hex-optin-stars {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+}
+
+.hex-optin-stars::before,
+.hex-optin-stars::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #fff;
+  will-change: opacity;
+}
+
+.hex-optin-stars::before {
+  box-shadow:
+    7vw 9vh 0 -0.5px rgba(255, 255, 255, 0.82),
+    16vw 4vh 0 -0.5px rgba(196, 176, 255, 0.7),
+    23vw 17vh 1px -0.5px rgba(255, 255, 255, 0.6),
+    31vw 7vh 0 -0.5px rgba(255, 226, 165, 0.72),
+    39vw 21vh 1px -0.5px rgba(255, 255, 255, 0.5),
+    52vw 6vh 0 -0.5px rgba(215, 198, 255, 0.8),
+    61vw 15vh 1px -0.5px rgba(255, 255, 255, 0.55),
+    68vw 5vh 0 -0.5px rgba(255, 226, 165, 0.65),
+    76vw 19vh 1px -0.5px rgba(255, 255, 255, 0.5),
+    84vw 11vh 0 -0.5px rgba(196, 176, 255, 0.7),
+    92vw 22vh 1px -0.5px rgba(255, 255, 255, 0.45),
+    88vw 3vh 0 -0.5px rgba(255, 255, 255, 0.6);
+  animation: hex-optin-twinkle 3.8s ease-in-out infinite;
+}
+
+.hex-optin-stars::after {
+  box-shadow:
+    11vw 13vh 1px -0.5px rgba(255, 255, 255, 0.55),
+    19vw 24vh 0 -0.5px rgba(255, 226, 165, 0.6),
+    27vw 11vh 1px -0.5px rgba(255, 255, 255, 0.45),
+    35vw 3vh 0 -0.5px rgba(215, 198, 255, 0.75),
+    44vw 16vh 1px -0.5px rgba(255, 255, 255, 0.5),
+    57vw 24vh 0 -0.5px rgba(196, 176, 255, 0.65),
+    65vw 9vh 1px -0.5px rgba(255, 255, 255, 0.5),
+    72vw 26vh 0 -0.5px rgba(255, 226, 165, 0.55),
+    80vw 6vh 1px -0.5px rgba(255, 255, 255, 0.45),
+    90vw 14vh 0 -0.5px rgba(215, 198, 255, 0.7);
+  animation: hex-optin-twinkle 5.6s ease-in-out infinite;
+  animation-delay: -2.1s;
+}
+
+@keyframes hex-optin-twinkle {
+  0%, 100% { opacity: 0.16; }
+  40% { opacity: 1; }
+  70% { opacity: 0.3; }
+}
+
+/* 入场的一道裂光：斜着从左下扫到右上，只播一次。
+   这是「弹窗不是一下子蹦出来」最直接的视觉凭据 —— 没有它，慢速循环动效
+   很容易被当成静态图。 */
+.hex-optin-flash {
+  position: absolute;
+  inset: -25%;
+  z-index: -2;
+  pointer-events: none;
+  background: linear-gradient(
+    104deg,
+    transparent 38%,
+    rgba(255, 238, 186, 0.5) 46%,
+    rgba(255, 255, 255, 0.72) 50%,
+    rgba(206, 156, 255, 0.42) 54%,
+    transparent 63%
+  );
+  opacity: 0;
+  animation: hex-optin-flash 1500ms cubic-bezier(0.3, 0, 0.2, 1) 120ms both;
+}
+
+@keyframes hex-optin-flash {
+  0% { opacity: 0; transform: translate3d(-58%, 0, 0); }
+  18% { opacity: 0.95; }
+  72% { opacity: 0.5; }
+  100% { opacity: 0; transform: translate3d(58%, 0, 0); }
+}
+
+/* 能量上浮：从画面底部缓缓飘起的小光粒。每个粒子的相位由 --mote 决定，
+   只动 transform + opacity，全部可被浏览器提到合成层。 */
+.hex-optin-motes {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hex-optin-motes i {
+  position: absolute;
+  bottom: 4%;
+  left: calc(6% + var(--mote) * 7.4%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffe7b0 0%, rgba(198, 142, 255, 0.55) 55%, transparent 100%);
+  opacity: 0;
+  animation: hex-optin-rise 7.5s ease-in-out infinite;
+  animation-delay: calc(var(--mote) * -0.62s);
+  will-change: transform, opacity;
+}
+
+@keyframes hex-optin-rise {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.5); }
+  14% { opacity: 0.85; }
+  45% { transform: translate3d(1.8vw, -32vh, 0) scale(1.15); }
+  72% { opacity: 0.45; }
+  100% { opacity: 0; transform: translate3d(-1.3vw, -68vh, 0) scale(0.7); }
+}
+
+/* 能量外泄的呼吸光，叠在插画水晶的位置上 */
+.hex-optin-glow {
+  position: absolute;
+  left: 50%;
+  top: 57%;
+  z-index: -1;
+  width: min(80vw, 660px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(255, 198, 92, 0.22), rgba(176, 116, 255, 0.16) 42%, transparent 70%);
+  filter: blur(26px);
+  pointer-events: none;
+  animation: hex-optin-breathe 4.2s ease-in-out infinite;
+}
+
+@keyframes hex-optin-breathe {
+  0%, 100% { opacity: 0.28; transform: translate(-50%, -50%) scale(0.9); }
+  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+}
+
+.hex-optin-copy {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 620px;
+  /* 在整体入场之后错开一拍浮上来，制造层次 */
+  animation: hex-optin-rise-in 620ms cubic-bezier(0.16, 0.72, 0.24, 1) 200ms both;
+}
+
+@keyframes hex-optin-rise-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* 标题区压暗一层，保证任何屏宽下文字都清楚 */
+.hex-optin-copy::before {
+  content: '';
+  position: absolute;
+  inset: -28px -40px -20px;
+  z-index: -1;
+  background: radial-gradient(ellipse at 50% 45%, rgba(6, 7, 14, 0.78), rgba(6, 7, 14, 0.35) 62%, transparent 78%);
+  pointer-events: none;
+}
+
+.hex-optin-kicker {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  color: #a9a2cf;
+}
+
+.hex-optin-title {
+  margin: 0;
+  font-size: clamp(27px, 4.4vw, 44px);
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  color: #fff;
+  text-shadow: 0 4px 26px rgba(150, 110, 255, 0.45), 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.hex-optin-desc {
+  margin: 0;
+  max-width: 34em;
+  font-size: 15px;
+  line-height: 1.85;
+  color: #c3bedd;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.7);
+}
+
+.hex-optin-desc span,
+.hex-optin-desc strong {
+  display: block;
+}
+
+.hex-optin-desc span + strong {
+  margin-top: 2px;
+}
+
+.hex-optin-desc strong {
+  color: #ffd76a;
+  font-weight: 700;
+}
+
+.hex-optin-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  animation: hex-optin-rise-in 620ms cubic-bezier(0.16, 0.72, 0.24, 1) 380ms both;
+}
+
+.hex-optin-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(100%, 360px);
+}
+
+.hex-optin-actions button {
+  width: 100%;
+  padding: 15px 20px;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.22s ease, background 0.22s ease, border-color 0.22s ease;
+}
+
+.hex-optin-actions button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.hex-optin-actions button:focus-visible {
+  outline: 2px solid #ffe9b8;
+  outline-offset: 3px;
+}
+
+.hex-optin-inject {
+  border: 1px solid rgba(255, 228, 160, 0.75);
+  background: linear-gradient(180deg, #ffdb7a, #ffb347 55%, #ff9f43);
+  color: #3a2200;
+  box-shadow: 0 12px 30px rgba(255, 163, 64, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.hex-optin-inject:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 38px rgba(255, 163, 64, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.hex-optin-inject:not(:disabled):active {
+  transform: translateY(0);
+  box-shadow: 0 8px 20px rgba(255, 163, 64, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.hex-optin-decline {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(18, 16, 32, 0.55);
+  color: #ded9f2;
+  backdrop-filter: blur(6px);
+}
+
+.hex-optin-decline:not(:disabled):hover {
+  border-color: rgba(255, 255, 255, 0.36);
+  background: rgba(30, 26, 52, 0.7);
+}
+
+/* 矮屏（笔记本半屏、横屏平板）压缩留白，避免按钮被挤出视口 */
+@media (max-height: 640px) {
+  .hex-optin-stage { padding-block: 16px; gap: 12px; }
+  .hex-optin-copy { gap: 8px; }
+  .hex-optin-desc { font-size: 13px; line-height: 1.7; }
+  .hex-optin-actions button { padding: 12px 18px; }
+}
+
+/* 系统开启「减弱动态效果」时全部停下，只留静态构图 */
+@media (prefers-reduced-motion: reduce) {
+  .hex-optin-stage,
+  .hex-optin-copy,
+  .hex-optin-footer,
+  .hex-optin-bg,
+  .hex-optin-aura,
+  .hex-optin-stars::before,
+  .hex-optin-stars::after {
+    animation: none;
+  }
+  .hex-optin-aura,
+  .hex-optin-flash,
+  .hex-optin-motes { display: none; }
+  .hex-optin-glow { animation: none; opacity: 0.55; }
 }

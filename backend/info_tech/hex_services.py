@@ -108,6 +108,14 @@ def draw_card(attempt, *, refresh=False):
     session = attempt.session
     if not session.hex_enabled:
         raise HexError('hex_disabled', '本场小测未启用海克斯', 409)
+    # 只在首次作答抽卡；重做一律无海克斯。
+    if attempt.attempt_no != 1:
+        raise HexError('hex_first_attempt_only', '海克斯只在首次作答出现', 409)
+    # 抽卡前必须先做「注入 / 老实答题」的选择。
+    if attempt.hex_opt_in is None:
+        raise HexError('hex_opt_in_required', '请先选择是否注入海克斯能量', 409)
+    if not attempt.hex_opt_in:
+        raise HexError('hex_declined', '本场已选择不注入海克斯能量', 409)
 
     if attempt.hex_card and not refresh:
         return attempt, False
@@ -232,6 +240,9 @@ def hex_state(attempt):
     """给前端的当前卡状态。未抽卡时 card 为 None。"""
     card = HEX_CARDS_BY_ID.get(attempt.hex_card or '')
     session = attempt.session
+    # 海克斯只在首次作答出现：重做（attempt_no>1）一律按普通小测作答。
+    first_attempt = attempt.attempt_no == 1
+    enabled = bool(session.hex_enabled and first_attempt)
     balance = _student_balance(attempt.user)
     coupon = HexRedrawCoupon.objects.filter(user_id=attempt.user_id, consumed_at__isnull=True).exists()
     cost = HEX_REDRAW_COST - REDRAW_COUPON_DISCOUNT if coupon else HEX_REDRAW_COST
@@ -241,7 +252,11 @@ def hex_state(attempt):
         from .hex_swaps import swap_offers
         swap = {'swap_offer': swap_offers(attempt).get(attempt.hex_card)}
     return {
-        'enabled': bool(session.hex_enabled),
+        'enabled': enabled,
+        'first_attempt': first_attempt,
+        'opted_in': attempt.hex_opt_in,
+        # 首次作答、本场启用、还没选、也还没卡 —— 前端据此弹「是否注入」选择框
+        'choice_required': bool(enabled and not card and attempt.hex_opt_in is None),
         'card': card_payload(card) if card else None,
         'drawn_at': attempt.hex_drawn_at,
         'effects': effects,
@@ -284,6 +299,47 @@ def draw_for_student(user, session_id, *, refresh=False):
         if attempt.deadline_at and timezone.now() >= attempt.deadline_at:
             raise HexError('attempt_deadline_reached', '作答时间已结束，不能再抽卡', 410)
         return draw_card(attempt, refresh=refresh)
+
+
+def opt_in_for_student(user, session_id, *, inject):
+    """首次作答前记录「是否注入海克斯能量」。
+
+    每场只决定一次：重复提交返回已有选择，不让人反悔。重做（attempt_no>1）
+    不再询问，也不会因为选了「注入」而在重做时重新抽卡。
+    返回 (attempt, created)。
+    """
+    from django.db import transaction
+
+    from .models import QuizSession, QuizSubmission
+    from .quiz_services import ensure_student
+
+    ensure_student(user)
+    with transaction.atomic():
+        QuizSession.objects.select_for_update().filter(pk=session_id).first()
+        attempt = (
+            QuizSubmission.objects.select_for_update()
+            .select_related('session')
+            .filter(user=user, session_id=session_id, current_marker=True)
+            .first()
+        )
+        if not attempt:
+            raise HexError('attempt_not_found', '尚未开始本次小测', 404)
+        if attempt.status != QuizSubmission.STATUS_IN_PROGRESS:
+            raise HexError('attempt_completed', '本次小测已经完成', 409)
+        if attempt.session.status != QuizSession.STATUS_OPEN:
+            raise HexError('quiz_not_open', '小测当前未开放', 409)
+        if attempt.deadline_at and timezone.now() >= attempt.deadline_at:
+            raise HexError('attempt_deadline_reached', '作答时间已结束，不能再选择', 410)
+        if not attempt.session.hex_enabled:
+            raise HexError('hex_disabled', '本场小测未启用海克斯', 409)
+        if attempt.attempt_no != 1:
+            raise HexError('hex_first_attempt_only', '海克斯只在首次作答出现', 409)
+        if attempt.hex_opt_in is not None:
+            return attempt, False
+        # 历史数据兜底：这一场已经抽过卡，视为已注入，避免再问一次。
+        attempt.hex_opt_in = True if attempt.hex_card else bool(inject)
+        attempt.save(update_fields=['hex_opt_in', 'updated_at'])
+        return attempt, True
 
 
 def designate_skip(attempt, *, position=None, clear=False):

@@ -73,6 +73,20 @@ export async function getInfoQuizResult(sessionId) {
 // ─── 学生端：海克斯抽卡 ──────────────────────────────────────────────────────
 
 /**
+ * 首次作答前选择是否注入海克斯能量（每场只决定一次，重复调用返回原选择）
+ * POST /api/info/quizzes/:id/hex/opt-in/
+ * @param {boolean} inject true=注入，false=老实答题
+ */
+export async function optInInfoQuizHex(sessionId, inject) {
+  const res = await fetch(`${API_BASE}/info/quizzes/${sessionId}/hex/opt-in/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeadersObj() },
+    body: JSON.stringify({ inject }),
+  })
+  return parseJsonResponse(res)
+}
+
+/**
  * 抽一张海克斯（服务端抽、幂等；已抽过会原样返回）
  * POST /api/info/quizzes/:id/hex/draw/
  * @param {{ refresh?: boolean }} [payload] refresh 预留给积分刷新，当前未开放

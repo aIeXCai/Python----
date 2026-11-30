@@ -3,7 +3,7 @@ from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .hex_services import HexError, designate_skip, draw_for_student, hex_state
+from .hex_services import HexError, designate_skip, draw_for_student, hex_state, opt_in_for_student
 from .hex_cards import SWAP_CARDS
 from .hex_actions import use_interactive_hex
 from .models import Question, QuizSession, QuizSubmission
@@ -215,6 +215,33 @@ def hex_error_response(exc):
         {'error': exc.message, 'code': exc.code, **exc.extra},
         status=exc.http_status,
     )
+
+
+class HexOptInView(APIView):
+    """首次作答前：选择是否注入海克斯能量（每场只决定一次）。"""
+
+    permission_classes = [IsStudent]
+
+    def post(self, request, pk):
+        inject = request.data.get('inject')
+        if not isinstance(inject, bool):
+            return Response(
+                {'error': 'invalid_inject', 'detail': 'inject 必须是 true 或 false'},
+                status=400,
+            )
+        try:
+            attempt, created = opt_in_for_student(request.user, pk, inject=inject)
+        except HexError as exc:
+            return hex_error_response(exc)
+        except QuizServiceError as exc:
+            return quiz_error_response(exc)
+        return Response({
+            'hex': hex_state(attempt),
+            'created': created,
+            'deadline_at': attempt.deadline_at,
+            'server_time': timezone.now(),
+            'remaining_seconds': _remaining_seconds(attempt),
+        }, status=201 if created else 200)
 
 
 class HexDrawView(APIView):

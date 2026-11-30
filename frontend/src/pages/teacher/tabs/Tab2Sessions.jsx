@@ -843,7 +843,7 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
               <span>
                 海克斯抽卡
                 <span style={{ fontSize: 11, fontWeight: 400, color: '#8a90a0', marginLeft: 8 }}>
-                  学生开始作答前抽 1 张，全场生效
+                  首次作答前由学生选择是否注入，抽 1 张全场生效；重做不再出现
                 </span>
               </span>
               <ChevronDown size={16} style={{ transform: hexOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
@@ -859,7 +859,7 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
                     onChange={e => patchHex({ hex_enabled: e.target.checked })}
                     style={{ accentColor: '#667eea' }}
                   />
-                  启用海克斯
+                  启用海克斯（仅首次作答）
                   {hasOperations && <span style={{ fontSize: 11, color: '#b45309' }}>含操作题，已自动关闭</span>}
                   {!hasOperations && !hexEnabled && <span style={{ fontSize: 11, color: '#999' }}>关闭后学生按普通小测作答</span>}
                 </label>

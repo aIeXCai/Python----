@@ -16,7 +16,7 @@ from points.models import PointsLedger, PointsReason
 from points.services import award_points
 
 from .hex_cards import HEX_CARDS, HEX_CARDS_BY_ID, RARITY_ORDER, normalize_rates
-from .hex_rewards import CLASSMATE_REWARD, PERSONAL_REWARD, PURPLE_REWARD
+from .hex_rewards import CLASSMATE_REWARD, PERSONAL_REWARD, PURPLE_REWARD, self_improvement_target
 from .hex_services import _pick_rarity, available_cards
 from .models import HexEvent, HexRedrawCoupon, Question, QuizSession, QuizSubmission, Unit
 
@@ -39,41 +39,54 @@ def auth(user):
     return {'HTTP_AUTHORIZATION': f'Token {Token.objects.get_or_create(user=user)[0].key}'}
 
 
-class HexDrawTests(APITestCase):
-    def setUp(self):
-        self.teacher = make_teacher()
-        self.student = make_student()
-        self.unit = Unit.objects.create(
-            grade='七年级', name='hex_unit', display_name='海克斯单元', order=1,
+def setup_hex_quiz(case):
+    """构造一场 4 题、海克斯开启的小测，并让学生开始首次作答。"""
+    case.teacher = make_teacher()
+    case.student = make_student()
+    case.unit = Unit.objects.create(
+        grade='七年级', name='hex_unit', display_name='海克斯单元', order=1,
+    )
+    for index in range(6):
+        Question.objects.create(
+            unit=case.unit,
+            difficulty='easy',
+            category='基础',
+            text=f'题目{index}',
+            answer='A',
+            explanation=f'解析{index}',
+            option_a=f'正确{index}',
+            option_b=f'错误B{index}',
+            option_c=f'错误C{index}',
+            option_d=f'错误D{index}',
         )
-        for index in range(6):
-            Question.objects.create(
-                unit=self.unit,
-                difficulty='easy',
-                category='基础',
-                text=f'题目{index}',
-                answer='A',
-                explanation=f'解析{index}',
-                option_a=f'正确{index}',
-                option_b=f'错误B{index}',
-                option_c=f'错误C{index}',
-                option_d=f'错误D{index}',
-            )
-        self.session = QuizSession.objects.create(
-            title='海克斯小测',
-            created_by=self.teacher,
-            num_questions=4,
-            difficulty_ratio={'easy': 4},
-            time_limit=20,
-            status=QuizSession.STATUS_OPEN,
-            opened_at=timezone.now(),
-            visible_grades=['七年级'],
+    case.session = QuizSession.objects.create(
+        title='海克斯小测',
+        created_by=case.teacher,
+        num_questions=4,
+        difficulty_ratio={'easy': 4},
+        time_limit=20,
+        status=QuizSession.STATUS_OPEN,
+        opened_at=timezone.now(),
+        visible_grades=['七年级'],
+    )
+    case.session.units.add(case.unit)
+    response = case.client.post(
+        f'/api/info/quizzes/{case.session.pk}/attempt/', {}, format='json', **auth(case.student),
+    )
+    case.attempt = QuizSubmission.objects.get(pk=response.json()['attempt_id'])
+    return case.attempt
+
+
+class HexQuizMixin:
+    """抽卡、选择注入、提交、重做等通用操作。"""
+
+    def opt_in(self, inject):
+        return self.client.post(
+            f'/api/info/quizzes/{self.session.pk}/hex/opt-in/',
+            {'inject': inject},
+            format='json',
+            **auth(self.student),
         )
-        self.session.units.add(self.unit)
-        response = self.client.post(
-            f'/api/info/quizzes/{self.session.pk}/attempt/', {}, format='json', **auth(self.student),
-        )
-        self.attempt = QuizSubmission.objects.get(pk=response.json()['attempt_id'])
 
     def draw(self, refresh=False):
         return self.client.post(
@@ -88,6 +101,32 @@ class HexDrawTests(APITestCase):
             card['id'] for card in HEX_CARDS if card['id'] not in keep_ids
         ]
         self.session.save(update_fields=['hex_disabled_cards'])
+
+    def hex_state(self):
+        return self.client.get(
+            f'/api/info/quizzes/{self.session.pk}/attempt/', **auth(self.student),
+        ).json()['hex']
+
+    def submit(self):
+        return self.client.post(
+            f'/api/info/quizzes/{self.session.pk}/attempt/submit/',
+            {'attempt_id': self.attempt.pk, 'revision': 0, 'answers': {}},
+            format='json', **auth(self.student),
+        )
+
+    def start_retry(self):
+        response = self.client.post(
+            f'/api/info/quizzes/{self.session.pk}/attempt/', {}, format='json', **auth(self.student),
+        )
+        return QuizSubmission.objects.get(pk=response.json()['attempt_id'])
+
+
+class HexDrawTests(HexQuizMixin, APITestCase):
+    def setUp(self):
+        self.attempt = setup_hex_quiz(self)
+        # 抽卡前必须先选择注入；抽卡用例都在「已注入」前提下运行
+        self.attempt.hex_opt_in = True
+        self.attempt.save(update_fields=['hex_opt_in'])
 
     def test_draw_is_idempotent(self):
         first = self.draw()
@@ -110,7 +149,7 @@ class HexDrawTests(APITestCase):
             self.assertEqual(_pick_rarity(rates, ('prismatic', 'gray')), 'gray')
             self.assertEqual(_pick_rarity(rates, ('purple', 'gray')), 'purple')
 
-    def test_prismatic_is_eligible_on_first_draw_redraw_and_new_attempt(self):
+    def test_prismatic_is_eligible_on_first_draw_and_redraw(self):
         self.only_allow('prism_jackpot', 'prism_fivefold', 'death_immunity')
         award_points(self.student, 100, reason=PointsReason.TEACHER_ADJUST)
         with patch('info_tech.hex_services._rng') as rng:
@@ -127,7 +166,10 @@ class HexDrawTests(APITestCase):
                 f'/api/info/quizzes/{self.session.pk}/attempt/', {}, format='json', **auth(self.student),
             )
             self.assertNotEqual(new.json()['attempt_id'], self.attempt.pk)
-            self.assertEqual(self.draw().json()['hex']['card']['rarity'], 'prismatic')
+            # 重做不再有海克斯：抽卡必须被拒绝
+            retry_draw = self.draw()
+            self.assertEqual(retry_draw.status_code, 409)
+            self.assertEqual(retry_draw.json()['code'], 'hex_first_attempt_only')
 
     def test_student_payload_carries_hex_state(self):
         self.draw()
@@ -212,9 +254,26 @@ class HexDrawTests(APITestCase):
             format='json', **auth(self.student),
         )
         self.assertEqual(response.status_code, 200)
-        self.client.post(f'/api/info/quizzes/{self.session.pk}/attempt/', {}, format='json', **auth(self.student))
-        self.only_allow('time_expansion')
-        self.assertEqual(self.draw().json()['hex']['effects']['extra_seconds'], 180)
+        # 上限 180 秒改在另一场小测的首答上验证：重做已经没有海克斯了
+        other = QuizSession.objects.create(
+            title='加时上限小测', created_by=self.teacher, num_questions=4,
+            difficulty_ratio={'easy': 4}, time_limit=20,
+            status=QuizSession.STATUS_OPEN, opened_at=timezone.now(),
+            visible_grades=['七年级'],
+        )
+        other.units.add(self.unit)
+        other.hex_disabled_cards = [card['id'] for card in HEX_CARDS if card['id'] != 'time_expansion']
+        other.save(update_fields=['hex_disabled_cards'])
+        retry = self.client.post(
+            f'/api/info/quizzes/{other.pk}/attempt/', {}, format='json', **auth(self.student),
+        )
+        other_attempt = QuizSubmission.objects.get(pk=retry.json()['attempt_id'])
+        other_attempt.hex_opt_in = True
+        other_attempt.save(update_fields=['hex_opt_in'])
+        capped = self.client.post(
+            f'/api/info/quizzes/{other.pk}/hex/draw/', {}, format='json', **auth(self.student),
+        )
+        self.assertEqual(capped.json()['hex']['effects']['extra_seconds'], 180)
 
     def test_last_stand_allows_saving_and_resume_after_original_deadline(self):
         now = timezone.now()
@@ -279,6 +338,100 @@ class HexDrawTests(APITestCase):
         self.assertEqual(len(response.json()['cards']), len(HEX_CARDS))
 
 
+class HexOptInTests(HexQuizMixin, APITestCase):
+    """首答前「注入 / 老实答题」的选择。
+
+    选择每场只做一次：拒绝注入后不能反悔，重做也不再有海克斯。
+    """
+
+    def setUp(self):
+        setup_hex_quiz(self)
+
+    def test_first_attempt_asks_for_choice(self):
+        hex_state = self.hex_state()
+        self.assertTrue(hex_state['enabled'])
+        self.assertTrue(hex_state['first_attempt'])
+        self.assertTrue(hex_state['choice_required'])
+        self.assertIsNone(hex_state['opted_in'])
+        self.assertIsNone(hex_state['card'])
+
+    def test_draw_before_choice_is_rejected(self):
+        response = self.draw()
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()['code'], 'hex_opt_in_required')
+
+    def test_decline_blocks_draw(self):
+        response = self.opt_in(False)
+        self.assertEqual(response.status_code, 201)
+        self.assertFalse(response.json()['hex']['opted_in'])
+        self.assertFalse(response.json()['hex']['choice_required'])
+
+        blocked = self.draw()
+        self.assertEqual(blocked.status_code, 409)
+        self.assertEqual(blocked.json()['code'], 'hex_declined')
+
+    def test_inject_unlocks_draw(self):
+        response = self.opt_in(True)
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.json()['hex']['opted_in'])
+        self.assertFalse(response.json()['hex']['choice_required'])
+
+        drawn = self.draw()
+        self.assertEqual(drawn.status_code, 201)
+        self.assertTrue(drawn.json()['hex']['card'])
+
+    def test_choice_cannot_be_changed(self):
+        self.opt_in(False)
+        again = self.opt_in(True)
+        self.assertEqual(again.status_code, 200)
+        self.assertFalse(again.json()['hex']['opted_in'])
+        self.assertEqual(self.draw().json()['code'], 'hex_declined')
+
+    def test_inject_must_be_boolean(self):
+        response = self.client.post(
+            f'/api/info/quizzes/{self.session.pk}/hex/opt-in/',
+            {'inject': 'yes'}, format='json', **auth(self.student),
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_decline_then_retry_never_offers_hex(self):
+        self.opt_in(False)
+        self.submit()
+        self.start_retry()
+
+        hex_state = self.hex_state()
+        self.assertFalse(hex_state['enabled'])
+        self.assertFalse(hex_state['first_attempt'])
+        self.assertFalse(hex_state['choice_required'])
+        self.assertIsNone(hex_state['card'])
+
+        self.assertEqual(self.draw().json()['code'], 'hex_first_attempt_only')
+        self.assertEqual(self.opt_in(True).json()['code'], 'hex_first_attempt_only')
+
+    def test_inject_then_retry_does_not_draw_again(self):
+        self.opt_in(True)
+        self.assertEqual(self.draw().status_code, 201)
+        self.submit()
+        self.start_retry()
+
+        hex_state = self.hex_state()
+        self.assertFalse(hex_state['enabled'])
+        self.assertIsNone(hex_state['card'])
+        self.assertEqual(self.draw().json()['code'], 'hex_first_attempt_only')
+
+    def test_opt_in_rejected_when_hex_disabled(self):
+        self.session.hex_enabled = False
+        self.session.save(update_fields=['hex_enabled'])
+        response = self.opt_in(True)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()['code'], 'hex_disabled')
+
+    def test_opt_in_rejected_after_submit(self):
+        self.submit()
+        response = self.opt_in(True)
+        self.assertEqual(response.status_code, 409)
+
+
 class HexSettlementFixture(APITestCase):
     def setUp(self):
         self.teacher = make_teacher()
@@ -314,6 +467,9 @@ class HexSettlementFixture(APITestCase):
             f'/api/info/quizzes/{self.session.pk}/attempt/', {}, format='json', **auth(self.student),
         )
         self.attempt = QuizSubmission.objects.get(pk=response.json()['attempt_id'])
+        # 结算用例都建立在「首答已注入并抽到卡」之上
+        self.attempt.hex_opt_in = True
+        self.attempt.save(update_fields=['hex_opt_in'])
 
     def answers(self, wrong=0):
         items = self.attempt.snapshot_json['questions']
@@ -873,13 +1029,14 @@ class FinalPurpleTests(HexSettlementFixture):
         self.set_card('prism_perfect')
         self.assertEqual(self.submit(self.answers(wrong=3)).json()['score'], 100.0)
         self.attempt = self.new_attempt()
-        self.assertIn('self_improvement', {card['id'] for card in available_cards(self.attempt)})
-        self.session.hex_disabled_cards = [card['id'] for card in HEX_CARDS if card['id'] != 'self_improvement']
-        self.session.save(update_fields=['hex_disabled_cards'])
-        draw = self.client.post(
-            f'/api/info/quizzes/{self.session.pk}/hex/draw/', {}, format='json', **auth(self.student),
-        )
-        self.assertEqual(draw.json()['hex']['effects']['target_raw_score'], 80.0)
+        # 重做不再抽卡：直接注入卡面，单独验证「按历史原始分而不是加成后的分」结算
+        self.set_card('self_improvement')
+        target = self_improvement_target(self.attempt)
+        self.assertEqual(target, 80.0)
+        effects = dict(self.attempt.hex_effects)
+        effects['target_raw_score'] = target
+        self.attempt.hex_effects = effects
+        self.attempt.save(update_fields=['hex_effects'])
         self.assertEqual(self.submit(self.answers(wrong=2)).json()['score'], 80.0)
         reward = PointsLedger.objects.get(user=self.student, source_type=PURPLE_REWARD)
         self.assertEqual(reward.delta, Decimal('200.0'))
@@ -896,7 +1053,10 @@ class FinalPurpleTests(HexSettlementFixture):
             status=QuizSession.STATUS_OPEN, time_limit=20,
         )
         other.units.add(self.unit)
-        self.new_attempt(other)
+        other_attempt = self.new_attempt(other)
+        # 另一场小测的首次作答：先选注入才可抽卡
+        other_attempt.hex_opt_in = True
+        other_attempt.save(update_fields=['hex_opt_in'])
         url = f'/api/info/quizzes/{other.pk}/hex/draw/'
         draw = self.client.post(url, {}, format='json', **auth(self.student))
         self.assertEqual(draw.json()['hex']['redraw']['cost'], 50)

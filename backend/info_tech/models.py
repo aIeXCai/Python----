@@ -254,6 +254,9 @@ class QuizSubmission(models.Model):
     )
     reset_reason  = models.CharField('重置原因', max_length=300, blank=True, default='')
     # ── 海克斯抽卡（PRD 2026-11-23）──
+    # 是否注入海克斯能量：None=还没选，True=注入，False=老实答题。
+    # 只在首次作答（attempt_no=1）时询问一次，之后的重做沿用同一决定。
+    hex_opt_in    = models.BooleanField('注入海克斯能量', null=True, blank=True, default=None)
     hex_card      = models.CharField('海克斯卡', max_length=40, blank=True, default='')
     hex_rarity    = models.CharField('稀有度', max_length=10, blank=True, default='')
     hex_drawn_at  = models.DateTimeField('抽卡时间', null=True, blank=True)

@@ -57,7 +57,7 @@ function PrismaticBurst() {
   )
 }
 
-function FullScreenReveal({ children }) {
+export function FullScreenReveal({ children, label = '海克斯抽卡' }) {
   const dialogRef = useRef(null)
 
   useEffect(() => {
@@ -79,7 +79,7 @@ function FullScreenReveal({ children }) {
       className="hex-overlay"
       lang="zh-CN"
       aria-modal="true"
-      aria-label="海克斯抽卡"
+      aria-label={label}
       onCancel={event => event.preventDefault()}
     >
       {children}

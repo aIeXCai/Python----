@@ -4,6 +4,7 @@ import Navbar from '../../../components/Navbar.jsx'
 import RichQuestionText from '../../../components/RichQuestionText.jsx'
 import {
   drawInfoQuizHex,
+  optInInfoQuizHex,
   skipInfoQuizHexQuestion,
   clearInfoQuizHexSkip,
   saveInfoQuizAnswers,
@@ -14,6 +15,7 @@ import {
 import { useChat } from '../../../contexts/ChatContext.jsx'
 import { Loader, Clock, ChevronLeft, ChevronRight, Star } from 'lucide-react'
 import HexDrawOverlay from './HexDrawOverlay.jsx'
+import HexOptInDialog from './HexOptInDialog.jsx'
 import HexCardDetails from './HexCardDetails.jsx'
 import HexEffects from './HexEffects.jsx'
 import QuizHexActions from './QuizHexActions.jsx'
@@ -77,6 +79,9 @@ export default function QuizPage() {
 
   // ── 海克斯相关状态 ──
   const [hexCard, setHexCard] = useState(null)
+  // 首次作答、还没做「注入 / 老实答题」选择时，弹选择框而不是直接抽卡
+  const [hexChoosing, setHexChoosing] = useState(false)
+  const [hexOptBusy, setHexOptBusy] = useState(false)
   const [hexDrawing, setHexDrawing] = useState(false)
   const [hexReady, setHexReady] = useState(false)
   const [hexError, setHexError] = useState('')
@@ -253,6 +258,57 @@ export default function QuizPage() {
     readClock()
   }, [readClock])
 
+  // 抽卡：只在「选择注入」之后调用，或刷新页面时发现已注入但还没卡
+  const runHexDraw = useCallback(async () => {
+    setHexDrawing(true)
+    setHexError('')
+    try {
+      const drawn = await drawInfoQuizHex(sessionId)
+      if (drawn?.hex?.card) {
+        setHexCard(drawn.hex.card)
+        setHexSeq(n => n + 1)
+        setHexRedraw(drawn.hex.redraw || null)
+        restoreHexState(drawn.hex)
+        syncClock(drawn)
+      } else {
+        setHexError('海克斯抽取失败，本场按普通模式作答')
+        setHexReady(true)
+      }
+    } catch {
+      setHexError('海克斯抽取失败，本场按普通模式作答')
+      setHexReady(true)
+    } finally {
+      setHexDrawing(false)
+    }
+  }, [restoreHexState, sessionId, syncClock])
+
+  // 「注入！赌一把！」/「不了，老实答题」——每场只决定一次
+  const chooseHexOptIn = async (inject) => {
+    if (hexOptBusy) return
+    setHexOptBusy(true)
+    setHexError('')
+    try {
+      const res = await optInInfoQuizHex(sessionId, inject)
+      setHexChoosing(false)
+      const willDraw = inject && res?.hex?.enabled && res?.hex?.opted_in
+      if (!willDraw) {
+        setHexReady(true)
+        return
+      }
+      await runHexDraw()
+    } catch (err) {
+      // 已经不算首次作答（例如另一个标签页重做过了），退回普通模式
+      if (err?.code === 'hex_first_attempt_only' || err?.code === 'hex_declined') {
+        setHexChoosing(false)
+        setHexReady(true)
+        return
+      }
+      setHexError(err?.message || '选择失败，请重试')
+    } finally {
+      setHexOptBusy(false)
+    }
+  }
+
   const handleHexAction = (itemIds) => {
     if (hexActionRef.current || submitting || timeLeft === 0 || blockState.active) return
     clearTimeout(saveTimerRef.current)
@@ -367,34 +423,17 @@ export default function QuizPage() {
         lastSavedRef.current = answerKey(initialAnswers, backupAnswersRef.current)
         syncClock(data)
 
-        // 海克斯：已抽过直接恢复卡面，未抽过则进入抽卡流程
+        // 海克斯：已抽过恢复卡面；首次作答未选则弹选择框；选了注入才抽卡。
+        // 重做时后端返回 enabled=false，直接进普通模式。
         if (data.hex?.card) {
           setHexCard(data.hex.card)
           setHexSeq(n => n + 1)
           setHexRedraw(data.hex.redraw || null)
           setHexReady(true)
-        } else if (data.hex?.enabled) {
-          setHexDrawing(true)
-          drawInfoQuizHex(sessionId)
-            .then((drawn) => {
-              if (cancelled) return
-              if (drawn?.hex?.card) {
-                setHexCard(drawn.hex.card)
-                setHexSeq(n => n + 1)
-                setHexRedraw(drawn.hex.redraw || null)
-                restoreHexState(drawn.hex)
-                syncClock(drawn)
-              } else {
-                setHexError('海克斯抽取失败，本场按普通模式作答')
-                setHexReady(true)
-              }
-            })
-            .catch(() => {
-              if (cancelled) return
-              setHexError('海克斯抽取失败，本场按普通模式作答')
-              setHexReady(true)
-            })
-            .finally(() => { if (!cancelled) setHexDrawing(false) })
+        } else if (data.hex?.choice_required) {
+          setHexChoosing(true)
+        } else if (data.hex?.enabled && data.hex?.opted_in) {
+          void runHexDraw()
         } else {
           setHexReady(true)
         }
@@ -430,7 +469,7 @@ export default function QuizPage() {
       setChatContext(null)
       setChatDisabled?.(false)
     }
-  }, [closeChat, navigate, persistAnswers, restoreHexState, sessionId, setChatContext, setChatDisabled, syncClock])
+  }, [closeChat, navigate, persistAnswers, restoreHexState, runHexDraw, sessionId, setChatContext, setChatDisabled, syncClock])
 
   // 鬼画符：拿到卡后决定哪一半题目变繁体
   useEffect(() => {
@@ -650,7 +689,7 @@ export default function QuizPage() {
     : -1
   const choosingBackup = hexId === 'double_insurance' && q?.id === backupTarget
   const hexActionsDisabled = submitting || timeLeft === 0 || blockState.active || hexBusy
-  const showingHexOverlay = !hexReady && (hexDrawing || Boolean(hexCard))
+  const showingHexOverlay = !hexReady && (hexChoosing || hexDrawing || Boolean(hexCard))
   const choiceAnswered = answeredCount(questions, answers)
   // 场景说明只挂在组首题上，跳到组内其它小题时从组首补一份
   const scenarioIntro = q?.scenario
@@ -668,7 +707,15 @@ export default function QuizPage() {
     <div className="page-bg" style={{ '--bg-gradient': 'linear-gradient(135deg, #11998e 0%, #38ef7d 100%)' }}>
       {!showingHexOverlay && <Navbar username={username} grade={grade} class_num={classNum} />}
 
-      {showingHexOverlay && (
+      {showingHexOverlay && hexChoosing && (
+        <HexOptInDialog
+          busy={hexOptBusy}
+          error={hexError}
+          onChoose={chooseHexOptIn}
+        />
+      )}
+
+      {showingHexOverlay && !hexChoosing && (
         <HexDrawOverlay
           drawing={hexDrawing}
           card={hexCard}
