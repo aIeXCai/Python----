@@ -45,6 +45,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .peak-info:focus-visible{outline-color:#d9fc99}.peak-info:hover{background:#285648}
 .watch{position:absolute;top:19px;right:19px;padding:9px 13px;background:#122e26e8;border:1px solid #b1c7b668;border-radius:8px;text-align:right}
 .watch small{display:block;color:#dfead9;font-size:11px}.watch strong{font:600 25px var(--mono);font-variant-numeric:tabular-nums}
+.watch .scoreline{margin-top:7px;padding-top:6px;border-top:1px solid #b1c7b640}
+.watch .scoreline b{color:var(--accent);font:600 20px var(--mono);font-variant-numeric:tabular-nums;margin-left:2px}
 .mapfoot{position:absolute;bottom:0;left:0;right:0;background:#122e26ed;border-top:1px solid #a0b6a76b;display:flex;gap:22px;padding:9px 16px;align-items:center;font-size:12px}
 .mapfoot strong{color:var(--accent);font:600 17px var(--mono)}.mapfoot span:last-child{margin-left:auto;color:#dce8d8;text-align:right}
 #summit{position:absolute;left:22px;top:115px;background:var(--accent);color:#152e24;padding:8px 13px;border-radius:6px;font-weight:750;animation:flag .38s ease-out}
@@ -130,9 +132,9 @@ button.ref{border:0;border-radius:2px;padding:0 1px;color:#4e665b;line-height:in
         <small id="zone"></small>
         <div class="peakheading"><h2 id="peak"></h2><button id="peakInfo" class="peak-info" type="button" aria-label="山峰介绍" aria-haspopup="dialog">i</button></div>
       </div>
-      <div class="watch"><small id="timeLabel">剩余时间</small><strong id="timer">05:00</strong></div>
+      <div class="watch"><small id="timeLabel">剩余时间</small><strong id="timer">05:00</strong><small class="scoreline">得分 <b id="liveScore">0.0</b></small></div>
       <div id="summit" role="status" hidden></div>
-      <div class="mapfoot"><span>进度 <strong id="progress">0%</strong></span><span>红线为路线示意 · 山景为 AI 插画</span></div>
+      <div class="mapfoot"><span>进度 <strong id="progress">0%</strong></span><span>满分＝按目标速度打满 5 分钟</span></div>
     </section>
     <section class="typing" aria-label="打字区">
       <div class="typinghead"><h2 id="articleTitle"></h2><div class="stats"><b id="speed">—</b> <span id="unit"></span>　正确率 <b id="accuracy">—</b></div></div>

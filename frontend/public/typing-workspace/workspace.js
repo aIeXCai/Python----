@@ -306,6 +306,8 @@ const currentIndex = () => segments.length - 1;
 const goalAt = index => goals[index % goals.length];
 const setup = () => activity?.languages[lang];
 const fraction = () => result ? result.progress : attempt ? clamp(correct / (Number(attempt.target)*5), 0, 1) : 0;
+// 与后端 scoring.score_for 同口径：满分留给真正打满的人，未登顶最多 99.9
+const scoreFor = p => p >= 1 ? '100.0' : (Math.min(999, Math.floor(p*1000+0.5))/10).toFixed(1);
 const isHan = character => /\p{Unified_Ideograph}|〇/u.test(character);
 
 function countInput() {
@@ -649,6 +651,7 @@ function update(t) {
   $('summit').hidden=summitAt===null || p<1;
   if (!$('summit').hidden) $('summit').textContent='已登顶 · '+clock(summitAt);
   $('timer').textContent=clock(Math.ceil(300-seconds));
+  $('liveScore').textContent=result ? Number(result.score).toFixed(1) : scoreFor(p);
   $('progress').textContent=(p*100).toFixed(1)+'%';
   $('speed').textContent=result ? Number(result.speed).toFixed(1) : seconds>0?(correct/(Math.max(1,seconds)/60)).toFixed(1):'—';
   const accuracy = matchedCharacters === typedCharacters ? 100
