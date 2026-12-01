@@ -613,9 +613,19 @@ class PermissionTest(AnswerAnalysisFixture):
     def test_sessions_and_filters(self):
         listed = self.client.get(SESSIONS_URL, **auth(self.teacher))
         self.assertEqual(listed.status_code, 200)
-        self.assertEqual(listed.data['sessions'], [{
-            'id': self.session.pk, 'title': self.session.title, 'status': 'open',
-        }])
+        # 列表要为级联筛选带上内容年级与大单元，前端才能排成
+        # 课程 → 年级 → 班级 → 大单元 → 小测。
+        row = listed.data['sessions'][0]
+        self.assertEqual(row['id'], self.session.pk)
+        self.assertEqual(row['title'], self.session.title)
+        self.assertEqual(row['status'], 'open')
+        self.assertEqual(row['grades'], ['八年级'])
+        self.assertEqual(
+            [unit['label'] for unit in row['units']],
+            [self.session.units.first().parent.display_name],
+        )
+        self.assertIn('1', listed.data['grade_classes']['八年级'])
+        self.assertIn('2', listed.data['grade_classes']['八年级'])
         filters = self._filters()
         self.assertEqual(filters.status_code, 200, filters.data)
         self.assertEqual(filters.data['grades'][0]['value'], '八年级')

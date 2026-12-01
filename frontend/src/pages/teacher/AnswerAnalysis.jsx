@@ -5,6 +5,13 @@ import {
   getAnswerAnalysisFilters,
   getAnswerAnalysisSessions,
 } from '../../api/answerAnalysis.js'
+import {
+  buildClassOptions,
+  buildClassOptionsFromMap,
+  buildGradeOptions,
+  buildSessionGroups,
+  buildUnitOptions,
+} from './answerAnalysisFilters.js'
 
 const PAGE_PATH = '/teacher/answer-analysis'
 const COURSE_OPTIONS = [
@@ -30,7 +37,12 @@ const cardStyle = {
 }
 const controlStyle = {
   padding: '6px 10px', borderRadius: 8, border: '1.5px solid #ddd',
-  fontSize: 13, minWidth: 100,
+  fontSize: 13, minWidth: 0, width: '100%', boxSizing: 'border-box',
+}
+// 筛选栏固定单行：每项按 flex 比例分宽，靠底部对齐，控件被压缩时文字省略。
+const filterFieldStyle = {
+  display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: '#555',
+  flex: '1 1 0', minWidth: 0,
 }
 const buttonStyle = {
   padding: '6px 12px', borderRadius: 8, border: '1.5px solid #667eea',
@@ -173,9 +185,11 @@ export default function AnswerAnalysis() {
   const [course, setCourse] = useState(initialQuery.course)
   const [sessionId, setSessionId] = useState(initialQuery.session)
   const [grade, setGrade] = useState(initialQuery.grade)
+  const [unitId, setUnitId] = useState('')
   const [classNums, setClassNums] = useState(initialQuery.classNums)
   const [attempt, setAttempt] = useState(initialQuery.attempt)
   const [sessions, setSessions] = useState([])
+  const [gradeClasses, setGradeClasses] = useState({})
   const [grades, setGrades] = useState([])
   const [filtersSession, setFiltersSession] = useState('')
   const [sessionsLoading, setSessionsLoading] = useState(true)
@@ -202,6 +216,11 @@ export default function AnswerAnalysis() {
   })
 
   const classKey = classNums.join('|')
+  // 班级可能在小测之前选好；用 ref 给 filters 回调读取当前值，避免把它塞进依赖触发重复请求。
+  const classNumsRef = useRef(classNums)
+  useEffect(() => { classNumsRef.current = classNums }, [classNums])
+  const gradeRef = useRef(grade)
+  useEffect(() => { gradeRef.current = grade }, [grade])
 
   // 班级下拉展开时，点空白处收起。
   useEffect(() => {
@@ -226,42 +245,73 @@ export default function AnswerAnalysis() {
     window.history.replaceState(null, '', `${PAGE_PATH}?${params.toString()}`)
   }, [course, sessionId, grade, classNums, attempt])
 
-  // 课程切换（含首次进入）重新取该课程可用的小测列表。
+  // 课程切换（含首次进入）重新取该课程的小测列表，并带回年级/大单元/班级元数据。
   useEffect(() => {
     const token = ++sessionsSeq.current
     setSessionsLoading(true)
     setSessions([])
+    setGradeClasses({})
     setFiltersSession('')
     setError('')
     getAnswerAnalysisSessions(course)
-      .then(list => {
+      .then(result => {
         if (token !== sessionsSeq.current) return
-        const safeList = Array.isArray(list) ? list : []
+        const safeList = Array.isArray(result?.sessions) ? result.sessions : []
+        const classMap = result?.gradeClasses && typeof result.gradeClasses === 'object'
+          ? result.gradeClasses
+          : {}
         setSessions(safeList)
+        setGradeClasses(classMap)
         setSessionsLoading(false)
+
         const pending = pendingDeepLink.current
-        if (pending.session && pending.course === course && !safeList.some(item => String(item.id) === String(pending.session))) {
-          setSessionId('')
-          setGrade('')
-          setClassNums([])
-          setValidationError(`小测「${pending.session}」无效或无权查看，已清空选择`)
+        const gradeOptions = buildGradeOptions(safeList, classMap)
+        let nextGrade = ''
+        if (pending.grade) {
+          if (gradeOptions.some(item => item.value === pending.grade)) nextGrade = pending.grade
+          else {
+            setValidationError(previous => {
+              const message = `年级「${pending.grade}」不在可选范围，已清空`
+              return previous ? `${previous}；${message}` : message
+            })
+          }
         }
-        pendingDeepLink.current = { ...pending, session: '' }
+
+        let nextSession = ''
+        if (pending.session) {
+          const target = safeList.find(item => String(item.id) === String(pending.session))
+          const targetGrades = Array.isArray(target?.grades) ? target.grades : []
+          if (!target) {
+            setValidationError(previous => {
+              const message = `小测「${pending.session}」无效或无权查看，已清空选择`
+              return previous ? `${previous}；${message}` : message
+            })
+          } else {
+            nextSession = String(target.id)
+            if (targetGrades.includes(pending.grade)) nextGrade = pending.grade
+            else if (!nextGrade && targetGrades.length) nextGrade = targetGrades[0]
+          }
+        }
+        if (!nextGrade && gradeOptions.length === 1) nextGrade = gradeOptions[0].value
+        setGrade(nextGrade)
+        setSessionId(nextSession)
+        setUnitId('')
+        if (!nextSession) setClassNums([])
+        pendingDeepLink.current = { ...pending, session: '', grade: '' }
       })
       .catch(reason => {
         if (token !== sessionsSeq.current) return
         setSessionsLoading(false)
         setError(reason?.message || '小测列表加载失败')
-        pendingDeepLink.current = { ...pendingDeepLink.current, session: '' }
+        pendingDeepLink.current = { ...pendingDeepLink.current, session: '', grade: '' }
       })
   }, [course])
 
-  // 小测确定后加载年级/班级范围，并校验深链接带入的筛选项。
+  // 小测确定后加载年级/班级范围，并校验已选年级与班级是否还在本场范围内。
   useEffect(() => {
     if (!sessionId) {
       setGrades([])
-      setGrade('')
-      setClassNums([])
+      // 班级排在年级那一层，清空小测（下游）不该反手把班级也清掉。
       setFiltersSession('')
       return undefined
     }
@@ -277,30 +327,34 @@ export default function AnswerAnalysis() {
         setGrades(list)
         setFiltersLoading(false)
         setFiltersSession(sessionId)
+
         const pending = pendingDeepLink.current
-        let nextGrade = ''
-        if (pending.grade && pending.course === course) {
-          if (list.some(item => item.value === pending.grade)) nextGrade = pending.grade
-          else setValidationError(previous => {
-            const message = `年级「${pending.grade}」不在本场可选范围，已清空`
+        const allowedGrades = list.map(item => String(item.value))
+        let nextGrade = gradeRef.current
+        if (nextGrade && !allowedGrades.includes(nextGrade)) {
+          setValidationError(previous => {
+            const message = `年级「${nextGrade}」不在本场可选范围，已清空`
+            return previous ? `${previous}；${message}` : message
+          })
+          nextGrade = ''
+        }
+        if (!nextGrade && list.length) nextGrade = String(list[0].value)
+        setGrade(nextGrade)
+
+        const allowed = (list.find(item => String(item.value) === nextGrade)?.classes || [])
+          .map(item => String(item.value))
+        const wanted = pending.course === course && pending.classNums.length
+          ? pending.classNums
+          : classNumsRef.current
+        const valid = wanted.filter(num => allowed.includes(String(num))).map(String)
+        const invalid = wanted.filter(num => !allowed.includes(String(num)))
+        setClassNums(valid)
+        if (invalid.length) {
+          setValidationError(previous => {
+            const message = `班级「${invalid.join('、')}」不在本场范围，已忽略`
             return previous ? `${previous}；${message}` : message
           })
         }
-        if (!nextGrade && list.length === 1) nextGrade = list[0].value
-        setGrade(nextGrade)
-
-        const allowed = (list.find(item => item.value === nextGrade)?.classes || []).map(item => String(item.value))
-        let nextClasses = []
-        if (pending.classNums.length && pending.course === course) {
-          const valid = pending.classNums.filter(num => allowed.includes(String(num))).map(String)
-          const invalid = pending.classNums.filter(num => !allowed.includes(String(num)))
-          nextClasses = valid
-          if (invalid.length) {
-            const message = `班级「${invalid.join('、')}」不在本年级范围，已忽略`
-            setValidationError(previous => (previous ? `${previous}；${message}` : message))
-          }
-        }
-        setClassNums(nextClasses)
         pendingDeepLink.current = { ...pending, grade: '', classNums: [] }
       })
       .catch(reason => {
@@ -340,12 +394,22 @@ export default function AnswerAnalysis() {
   }, [course, sessionId, grade, classKey, attempt, filtersSession])
 
   const classOptions = useMemo(() => {
-    const selected = grades.find(item => item.value === grade)
-    return (selected?.classes || []).map(item => ({
-      value: String(item.value),
-      label: item.label || `${item.value}班`,
-    }))
-  }, [grades, grade])
+    // 选定小测后用该场真实范围；还没选小测时先用年级→班级映射顶上。
+    const fromSession = buildClassOptions(grades, grade)
+    return fromSession.length ? fromSession : buildClassOptionsFromMap(gradeClasses, grade)
+  }, [grades, grade, gradeClasses])
+
+  const gradeOptions = useMemo(
+    () => buildGradeOptions(sessions, gradeClasses),
+    [sessions, gradeClasses],
+  )
+  const unitOptions = useMemo(() => buildUnitOptions(sessions, grade), [sessions, grade])
+  const sessionGroups = useMemo(
+    () => buildSessionGroups(sessions, { grade, unitId }),
+    [sessions, grade, unitId],
+  )
+  const sessionCount = sessionGroups.reduce((total, group) => total + group.sessions.length, 0)
+  const unitLabel = unitOptions.find(option => option.value === unitId)?.label || ''
 
   const orderedItems = useMemo(() => sortItems(data?.items, sort), [data, sort])
   const sessionTitle = data?.session_title || sessions.find(item => String(item.id) === String(sessionId))?.title || (sessionId ? `小测 ${sessionId}` : '')
@@ -357,6 +421,7 @@ export default function AnswerAnalysis() {
     setCourse(nextCourse)
     setSessionId('')
     setGrade('')
+    setUnitId('')
     setClassNums([])
     setClassOpen(false)
     setData(null)
@@ -367,9 +432,10 @@ export default function AnswerAnalysis() {
     pendingDeepLink.current = { course: nextCourse, session: '', grade: '', classNums: [] }
   }
 
-  function handleSessionChange(event) {
-    setSessionId(event.target.value)
-    setGrade('')
+  function handleGradeChange(event) {
+    setGrade(event.target.value)
+    setUnitId('')
+    setSessionId('')
     setClassNums([])
     setClassOpen(false)
     setData(null)
@@ -377,11 +443,26 @@ export default function AnswerAnalysis() {
     setValidationError('')
   }
 
-  function handleGradeChange(event) {
-    setGrade(event.target.value)
-    setClassNums([])
+  function handleUnitChange(event) {
+    const nextUnit = event.target.value
+    setUnitId(nextUnit)
+    setData(null)
+    setSort('default')
+    setValidationError('')
+    // 当前小测若不属于新选的大单元，退回「未选小测」，避免筛选栏与内容不一致。
+    if (sessionId) {
+      const groups = buildSessionGroups(sessions, { grade, unitId: nextUnit })
+      const stillListed = groups.some(group => group.sessions.some(row => String(row.id) === String(sessionId)))
+      if (!stillListed) setSessionId('')
+    }
+  }
+
+  function handleSessionChange(event) {
+    // 班级在小测之后选择，切换小测时保留已选班级；越界班级由 filters 回调按本场范围剔除。
+    setSessionId(event.target.value)
     setClassOpen(false)
     setData(null)
+    setSort('default')
     setValidationError('')
   }
 
@@ -479,32 +560,49 @@ export default function AnswerAnalysis() {
       </header>
 
       <div style={{ maxWidth: 1200, margin: '30px auto', padding: '0 24px' }}>
-        {/* 筛选区：课程 → 小测 → 年级 → 班级 → 答卷口径 */}
+        {/* 筛选区：课程 → 年级 → 大单元 → 小测 → 班级 → 答卷口径，固定单行 */}
         <div style={cardStyle}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'flex-start' }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: '#555' }}>
+          <div
+            data-testid="answer-analysis-filters"
+            style={{ display: 'flex', flexWrap: 'nowrap', gap: 14, alignItems: 'flex-end' }}
+          >
+            <label style={{ ...filterFieldStyle, flex: '0 0 104px' }}>
               课程
               <select aria-label="课程" value={course} onChange={handleCourseChange} style={controlStyle}>
                 {COURSE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: '#555' }}>
+            <label style={{ ...filterFieldStyle, flex: '0 0 118px' }}>
+              年级
+              <select aria-label="年级" value={grade} onChange={handleGradeChange}
+                style={controlStyle} disabled={sessionsLoading || gradeOptions.length === 0}>
+                <option value="">{gradeOptions.length > 1 ? '请选择年级' : '全部年级'}</option>
+                {gradeOptions.map(item => <option key={item.value} value={item.value}>{item.label || item.value}</option>)}
+              </select>
+            </label>
+            <label style={filterFieldStyle}>
+              大单元
+              <select aria-label="大单元" value={unitId} onChange={handleUnitChange}
+                style={controlStyle} disabled={!grade || unitOptions.length === 0}>
+                <option value="">全部大单元</option>
+                {unitOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </label>
+            <label style={{ ...filterFieldStyle, flex: '1.5 1 0' }}>
               小测
-              <select aria-label="小测" value={sessionId} onChange={handleSessionChange} style={{ ...controlStyle, minWidth: 180 }} disabled={sessionsLoading}>
-                <option value="">请选择小测</option>
-                {sessions.map(item => (
-                  <option key={item.id} value={String(item.id)}>{item.title || `小测#${item.id}`}</option>
+              <select aria-label="小测" value={sessionId} onChange={handleSessionChange}
+                style={controlStyle} disabled={sessionsLoading || !grade}>
+                <option value="">{grade ? '请选择小测' : '请先选择年级'}</option>
+                {sessionGroups.map(group => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.sessions.map(item => (
+                      <option key={item.id} value={String(item.id)}>{item.title || `小测#${item.id}`}</option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: '#555' }}>
-              年级
-              <select aria-label="年级" value={grade} onChange={handleGradeChange} style={controlStyle} disabled={!sessionId || filtersLoading}>
-                <option value="">{grades.length > 1 ? '请选择年级' : '全部年级'}</option>
-                {grades.map(item => <option key={item.value} value={item.value}>{item.label || item.value}</option>)}
-              </select>
-            </label>
-            <div ref={classDropdownRef} style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: '#555', position: 'relative' }}>
+            <div ref={classDropdownRef} style={{ ...filterFieldStyle, position: 'relative' }}>
               <span>班级</span>
               <button
                 type="button"
@@ -512,17 +610,19 @@ export default function AnswerAnalysis() {
                 aria-expanded={classOpen}
                 disabled={!grade || classOptions.length === 0}
                 onClick={() => setClassOpen(open => !open)}
-                style={{ ...controlStyle, minWidth: 150, textAlign: 'left', cursor: 'pointer' }}
+                style={{ ...controlStyle, textAlign: 'left', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
               >
-                {classNums.length === 0
-                  ? '全年级'
-                  : classOptions.filter(option => classNums.includes(option.value)).map(option => option.label).join('、') || `${classNums.length} 个班`}
-                <span aria-hidden="true" style={{ marginLeft: 8, color: '#999' }}>▾</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {classNums.length === 0
+                    ? '全年级'
+                    : classOptions.filter(option => classNums.includes(option.value)).map(option => option.label).join('、') || `${classNums.length} 个班`}
+                </span>
+                <span aria-hidden="true" style={{ color: '#999', flexShrink: 0 }}>▾</span>
               </button>
               {classOpen && (
                 <div role="group" aria-label="班级" style={{
                   position: 'absolute', top: '100%', left: 0, zIndex: 20,
-                  minWidth: 150, marginTop: 4, padding: '8px 10px',
+                  minWidth: 150, maxWidth: 240, marginTop: 4, padding: '8px 10px',
                   background: 'white', border: '1px solid #e0e0e0', borderRadius: 8,
                   boxShadow: '0 6px 18px rgba(0,0,0,0.12)',
                   display: 'flex', flexDirection: 'column', gap: 8,
@@ -544,9 +644,9 @@ export default function AnswerAnalysis() {
                 </div>
               )}
             </div>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: '#555' }}>
+            <label style={{ ...filterFieldStyle, flex: '0 0 146px' }}>
               答卷口径
-              <select aria-label="答卷口径" value={attempt} onChange={event => setAttempt(event.target.value)} style={{ ...controlStyle, minWidth: 150 }}>
+              <select aria-label="答卷口径" value={attempt} onChange={event => setAttempt(event.target.value)} style={controlStyle}>
                 {ATTEMPT_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label>
@@ -580,7 +680,13 @@ export default function AnswerAnalysis() {
           )}
 
           {!sessionId ? (
-            <div style={{ textAlign: 'center', padding: 40, color: '#888', fontSize: 14 }}>请先选择小测</div>
+            <div style={{ textAlign: 'center', padding: 40, color: '#888', fontSize: 14 }}>
+              {!grade
+                ? '请先选择年级'
+                : unitLabel
+                  ? `请选择小测（当前大单元：${unitLabel}，可选 ${sessionCount} 场）`
+                  : `请选择小测（${sessionCount} 场可选）`}
+            </div>
           ) : sessionsLoading || filtersLoading ? (
             <div style={{ textAlign: 'center', padding: 40, color: '#888', fontSize: 14 }}>加载中...</div>
           ) : dataLoading ? (

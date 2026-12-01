@@ -51,9 +51,20 @@ vi.mock('lucide-react', () => ({
 import AnswerAnalysis from './AnswerAnalysis.jsx'
 
 const SESSIONS = [
-  { id: 1, title: '信息科技小测', status: 'closed' },
-  { id: 2, title: 'AI 小测', status: 'open' },
+  {
+    id: 1, title: '信息科技小测', status: 'closed',
+    grades: ['七年级'], units: [{ id: 11, label: '第一单元 数据与编码' }],
+  },
+  {
+    id: 2, title: 'AI 小测', status: 'open',
+    grades: ['七年级'], units: [{ id: 21, label: '第二单元 人工智能' }],
+  },
 ]
+// 后端新契约：{ sessions, grade_classes }，每场带 grades / units 供级联筛选。
+const SESSIONS_PAYLOAD = {
+  sessions: SESSIONS,
+  gradeClasses: { '七年级': ['1', '2'] },
+}
 const FILTERS = {
   grades: [{
     value: '七年级', label: '七年级',
@@ -142,29 +153,30 @@ describe('AnswerAnalysis（共用答题分析页）', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     setSearch()
-    mocks.getSessions.mockResolvedValue(SESSIONS)
+    mocks.getSessions.mockResolvedValue(SESSIONS_PAYLOAD)
     mocks.getFilters.mockResolvedValue(FILTERS)
     mocks.getAnalysis.mockResolvedValue(makeData())
   })
 
-  it('首页进入显示未选小测，切换课程清空小测与统计并加载新课程场次', async () => {
+  it('首页进入按课程→年级→小测级联，切换课程清空小测与统计并加载新课程场次', async () => {
     const user = userEvent.setup()
     render(<AnswerAnalysis />)
 
-    expect(screen.getByText('请先选择小测')).toBeInTheDocument()
     expect(screen.getByLabelText('答卷口径')).toHaveValue('first')
     await waitFor(() => expect(mocks.getSessions).toHaveBeenCalledWith('info'))
+    // 只有一个可选年级时自动选中，小测随之可选。
+    await waitFor(() => expect(screen.getByLabelText('年级')).toHaveValue('七年级'))
+    expect(screen.getByLabelText('大单元')).toBeEnabled()
 
     await user.selectOptions(screen.getByLabelText('小测'), '1')
     await screen.findAllByTestId('analysis-row')
     expect(mocks.getFilters).toHaveBeenCalledWith('info', '1')
-    expect(screen.getByLabelText('年级')).toHaveValue('七年级')
 
     await user.selectOptions(screen.getByLabelText('课程'), 'ai')
     await waitFor(() => expect(mocks.getSessions).toHaveBeenCalledWith('ai'))
     expect(screen.getByLabelText('小测')).toHaveValue('')
     expect(screen.queryAllByTestId('analysis-row')).toHaveLength(0)
-    expect(screen.getByText('请先选择小测')).toBeInTheDocument()
+    expect(screen.getByText(/场可选/)).toBeInTheDocument()
   })
 
   it('深链接恢复课程/小测/年级/多班级/口径，无效值安全降级并提示', async () => {
@@ -227,46 +239,62 @@ describe('AnswerAnalysis（共用答题分析页）', () => {
     expect(screen.getByText('新筛选结果')).toBeInTheDocument()
   })
 
-  it('班级下拉复选：全年级与具体班级互切，切换年级清空班级', async () => {
+  it('课程→年级→班级→大单元→小测级联：先选年级，大单元收窄小测，切年级清空后续', async () => {
     const user = userEvent.setup()
+    mocks.getSessions.mockResolvedValue({
+      sessions: [
+        { id: 1, title: '七上小测', status: 'closed', grades: ['七年级'], units: [{ id: 11, label: '第一单元 数据' }] },
+        { id: 2, title: '七下小测', status: 'closed', grades: ['七年级'], units: [{ id: 12, label: '第二单元 算法' }] },
+        { id: 3, title: '八上小测', status: 'closed', grades: ['八年级'], units: [{ id: 21, label: '第三单元 网络' }] },
+      ],
+      gradeClasses: { '七年级': ['1', '2'], '八年级': ['3'] },
+    })
     mocks.getFilters.mockResolvedValue(TWO_GRADE_FILTERS)
-    setSearch('?course=info&session=1&attempt=first')
     render(<AnswerAnalysis />)
 
+    // 两个年级可选时必须先选年级，小测在下游保持禁用。
     await screen.findByRole('option', { name: '八年级' })
-    expect(screen.getAllByText('请选择年级').length).toBeGreaterThan(0)
-    expect(screen.getByLabelText('班级下拉')).toBeDisabled()
+    expect(screen.getByLabelText('年级')).toHaveValue('')
+    expect(screen.getByLabelText('小测')).toBeDisabled()
+    expect(screen.getAllByText('请先选择年级').length).toBeGreaterThan(0)
 
     await user.selectOptions(screen.getByLabelText('年级'), '七年级')
-    await waitFor(() => expect(mocks.getAnalysis).toHaveBeenLastCalledWith('info', '1', {
-      grade: '七年级', classNums: [], attempt: 'first',
-    }))
+    expect(screen.getByLabelText('小测')).toBeEnabled()
+    // 筛选栏顺序固定为 课程 → 年级 → 大单元 → 小测 → 班级 → 答卷口径
+    expect(within(screen.getByTestId('answer-analysis-filters')).getAllByRole('combobox')
+      .map(control => control.getAttribute('aria-label')))
+      .toEqual(['课程', '年级', '大单元', '小测', '答卷口径'])
+    expect(screen.getByTestId('answer-analysis-filters').textContent)
+      .toMatch(/课程[\s\S]*年级[\s\S]*大单元[\s\S]*小测[\s\S]*班级[\s\S]*答卷口径/)
+
+    // 班级排在小测之后：选完年级即可按年级→班级映射多选。
     let classes = await openClasses(user)
     expect(classes.getByLabelText('全年级')).toBeChecked()
-
     await user.click(classes.getByLabelText('1班'))
-    await waitFor(() => expect(mocks.getAnalysis).toHaveBeenLastCalledWith('info', '1', {
-      grade: '七年级', classNums: ['1'], attempt: 'first',
-    }))
-    expect(classes.getByLabelText('全年级')).not.toBeChecked()
     await user.click(classes.getByLabelText('2班'))
-    await waitFor(() => expect(mocks.getAnalysis).toHaveBeenLastCalledWith('info', '1', {
+    expect(screen.getByLabelText('班级下拉')).toHaveTextContent('1班、2班')
+
+    // 大单元排在小测之前：选定后小测列表只剩该单元下的场次。
+    const quizSelect = () => screen.getByLabelText('小测')
+    expect(within(quizSelect()).getAllByRole('option').map(option => option.textContent))
+      .toEqual(['请选择小测', '七上小测', '七下小测'])
+    await user.selectOptions(screen.getByLabelText('大单元'), '12')
+    expect(within(quizSelect()).getAllByRole('option').map(option => option.textContent))
+      .toEqual(['请选择小测', '七下小测'])
+
+    await user.selectOptions(quizSelect(), '2')
+    await waitFor(() => expect(mocks.getAnalysis).toHaveBeenLastCalledWith('info', '2', {
       grade: '七年级', classNums: ['1', '2'], attempt: 'first',
     }))
-    expect(screen.getByLabelText('班级下拉')).toHaveTextContent('1班、2班')
-    await user.click(classes.getByLabelText('全年级'))
-    await waitFor(() => expect(mocks.getAnalysis).toHaveBeenLastCalledWith('info', '1', {
-      grade: '七年级', classNums: [], attempt: 'first',
-    }))
-    expect(classes.getByLabelText('全年级')).toBeChecked()
 
+    // 切年级要把下游（班级、大单元、小测）一起清空。
     await user.selectOptions(screen.getByLabelText('年级'), '八年级')
-    await waitFor(() => expect(mocks.getAnalysis).toHaveBeenLastCalledWith('info', '1', {
-      grade: '八年级', classNums: [], attempt: 'first',
-    }))
+    expect(quizSelect()).toHaveValue('')
+    expect(screen.getByLabelText('大单元')).toHaveValue('')
+    expect(screen.getByLabelText('班级下拉')).toHaveTextContent('全年级')
     classes = await openClasses(user)
-    expect(classes.getByLabelText('3班')).not.toBeChecked()
     expect(classes.queryByLabelText('1班')).toBeNull()
+    expect(classes.getByLabelText('3班')).not.toBeChecked()
   })
 
   it('首次已结算与历史最高分口径切换重新取数', async () => {

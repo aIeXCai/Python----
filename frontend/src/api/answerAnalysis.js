@@ -15,9 +15,14 @@ function analysisPrefix(course) {
 
 export async function getAnswerAnalysisSessions(course) {
   const payload = await request(`${analysisPrefix(course)}/sessions/`)
-  // 后端统一返回 { sessions: [...] }；保留对裸数组的兼容，方便复用旧测试桩。
-  if (Array.isArray(payload)) return payload
-  return Array.isArray(payload?.sessions) ? payload.sessions : []
+  // 后端返回 { sessions, grade_classes }；保留对裸数组的兼容，方便复用旧测试桩。
+  if (Array.isArray(payload)) return { sessions: payload, gradeClasses: {} }
+  return {
+    sessions: Array.isArray(payload?.sessions) ? payload.sessions : [],
+    gradeClasses: payload?.grade_classes && typeof payload.grade_classes === 'object'
+      ? payload.grade_classes
+      : {},
+  }
 }
 
 export function getAnswerAnalysisFilters(course, sessionId) {

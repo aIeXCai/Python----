@@ -199,9 +199,14 @@ class AIAnswerAnalysisAPITest(APITestCase):
         )
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(len(response.data['sessions']), 1)
-        self.assertEqual(response.data['sessions'][0], {
-            'id': self.session.pk, 'title': '分析用混合小测', 'status': 'open',
-        })
+        # 级联筛选需要的元数据：内容年级 + 大单元 + 年级→班级映射。
+        row = response.data['sessions'][0]
+        self.assertEqual(row['id'], self.session.pk)
+        self.assertEqual(row['title'], '分析用混合小测')
+        self.assertEqual(row['status'], 'open')
+        self.assertEqual(row['grades'], ['七年级'])
+        self.assertEqual(row['units'], [])
+        self.assertEqual(response.data['grade_classes']['七年级'], ['1', '2'])
 
     def test_filters_come_from_audience_and_students(self):
         response = self.client.get(self.detail_url(suffix='filters/'), **self.auth())

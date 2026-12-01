@@ -14,16 +14,22 @@ describe('答题分析 API 适配', () => {
     request.mockReset()
   })
 
-  it('解包后端 { sessions: [...] } 响应', async () => {
-    const sessions = [{ id: 1, title: '演示小测', status: 'open' }]
-    request.mockResolvedValue({ sessions })
-    await expect(getAnswerAnalysisSessions('info')).resolves.toEqual(sessions)
+  it('解包后端 { sessions, grade_classes } 响应', async () => {
+    const sessions = [{ id: 1, title: '演示小测', status: 'open', grades: ['七年级'], units: [{ id: 9, label: '第一单元' }] }]
+    request.mockResolvedValue({ sessions, grade_classes: { 七年级: ['1', '2'] } })
+    await expect(getAnswerAnalysisSessions('info')).resolves.toEqual({
+      sessions,
+      gradeClasses: { 七年级: ['1', '2'] },
+    })
     expect(request).toHaveBeenCalledWith('/admin/info/answer-analysis/sessions/')
   })
 
   it('兼容裸数组响应', async () => {
     request.mockResolvedValue([{ id: 2, title: 'AI 小测', status: 'closed' }])
-    await expect(getAnswerAnalysisSessions('ai')).resolves.toEqual([{ id: 2, title: 'AI 小测', status: 'closed' }])
+    await expect(getAnswerAnalysisSessions('ai')).resolves.toEqual({
+      sessions: [{ id: 2, title: 'AI 小测', status: 'closed' }],
+      gradeClasses: {},
+    })
   })
 
   it('课程白名单校验', async () => {

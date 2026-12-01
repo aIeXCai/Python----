@@ -261,6 +261,68 @@ def _clean_classes(values):
     return sorted({str(value).strip() for value in values if str(value).strip()}, key=_natural_key)
 
 
+def _big_unit_rows(units):
+    """把关联小节收成「大单元」列表：有父单元取父，否则单元自身即大单元。"""
+    collected = {}
+    for unit in units:
+        if unit is None:
+            continue
+        big = getattr(unit, 'parent', None) or unit
+        collected.setdefault(big.pk, {
+            'id': big.pk,
+            'label': big.display_name or big.name,
+            'order': big.order,
+        })
+    return sorted(collected.values(), key=lambda row: (row['order'], row['id']))
+
+
+def _session_big_units(session):
+    """场次涉及的大单元：小节题库 + 勾选操作题所在小节。"""
+    units = list(session.units.all())
+    for question in session.operation_questions.all():
+        if question.unit_id and question.unit:
+            units.append(question.unit)
+    return [{'id': row['id'], 'label': row['label']} for row in _big_unit_rows(units)]
+
+
+def _session_grade_values(session):
+    """场次内容年级（发布年级 + 小节所在年级），按年级顺序返回。"""
+    values = set()
+    for grade in session.visible_grades or []:
+        try:
+            values.add(normalize_grade(grade))
+        except ValidationError:
+            continue
+    units = list(session.units.all())
+    for question in session.operation_questions.all():
+        if question.unit_id and question.unit:
+            units.append(question.unit)
+    for unit in units:
+        try:
+            values.add(normalize_grade(unit.grade))
+        except ValidationError:
+            continue
+    return [grade for grade in CANONICAL_GRADES if grade in values]
+
+
+def _grade_class_map(teacher):
+    """教师可见的年级→班级映射，供筛选栏在小测之前就列出班级。"""
+    students = scope_students(
+        get_user_model().objects.filter(role='student'), teacher,
+    ).exclude(class_num__isnull=True).exclude(class_num='')
+    mapping = {}
+    for grade, class_num in students.values_list('grade', 'class_num'):
+        try:
+            normalized = normalize_grade(grade)
+        except ValidationError:
+            continue
+        mapping.setdefault(normalized, set()).add(str(class_num).strip())
+    return {
+        grade: _clean_classes(values)
+        for grade, values in mapping.items() if values
+    }
+
+
 def _candidate_grades(session, teacher):
     grades = set(session.visible_grades or [])
     for unit in session.units.all():
@@ -407,7 +469,11 @@ def _public_items(entries, counters):
 # ─── API ─────────────────────────────────────────────────────────────────────
 
 class AnswerAnalysisSessionListView(APIView):
-    """GET /api/admin/info/answer-analysis/sessions/"""
+    """GET /api/admin/info/answer-analysis/sessions/
+
+    除场次列表外，一并带上每场的内容年级与大单元，以及年级→班级映射，
+    让前端可以按「课程→年级→班级→大单元→小测」级联筛选。
+    """
     permission_classes = [IsTeacher]
 
     def get(self, request):
@@ -415,10 +481,19 @@ class AnswerAnalysisSessionListView(APIView):
 
         sessions = _teacher_sessions(request.user).filter(
             status__in=(QuizSession.STATUS_OPEN, QuizSession.STATUS_CLOSED),
+        ).prefetch_related(
+            'units__parent', 'operation_questions__unit__parent',
         ).order_by('-created_at')
-        return Response({'sessions': [
-            {'id': row.pk, 'title': row.title, 'status': row.status} for row in sessions
-        ]})
+        return Response({
+            'sessions': [{
+                'id': row.pk,
+                'title': row.title,
+                'status': row.status,
+                'grades': _session_grade_values(row),
+                'units': _session_big_units(row),
+            } for row in sessions],
+            'grade_classes': _grade_class_map(request.user),
+        })
 
 
 class AnswerAnalysisFiltersView(APIView):

@@ -63,16 +63,56 @@ def _teacher_grade(actor):
         ) from exc
 
 
+def _session_big_units(quiz):
+    """场次选择题小节所属的大单元（无父单元时单元自身即大单元）。"""
+    collected = {}
+    for unit in quiz.choice_units.all():
+        big = unit.parent or unit
+        collected.setdefault(big.pk, {
+            'id': big.pk,
+            'label': big.display_name or big.name,
+            'order': big.order,
+        })
+    ordered = sorted(collected.values(), key=lambda row: (row['order'], row['id']))
+    return [{'id': row['id'], 'label': row['label']} for row in ordered]
+
+
 def analysis_sessions(actor):
-    """Sessions the teacher may analyse: published, not archived."""
+    """Sessions the teacher may analyse: published, not archived.
+
+    Each row also carries the content grades and big units of the quiz so the
+    page can chain 「课程→年级→班级→大单元→小测」.  ``grade_classes`` is the
+    union of every listed quiz, letting the class picker work before a quiz is
+    chosen.
+    """
     quizzes = scoped_quizzes(actor, include_archived=False).filter(
         status__in=(AIQuizSession.STATUS_OPEN, AIQuizSession.STATUS_CLOSED),
-    )
+    ).prefetch_related('choice_units__parent')
+    rows = []
+    grade_classes = defaultdict(set)
+    for quiz in quizzes:
+        try:
+            grades, classes = _session_scope(actor, quiz)
+        except AIQuizServiceError:
+            grades, classes = [], {}
+        content_grade = _string(quiz.content_grade)
+        if content_grade and content_grade not in grades:
+            grades = [g for g in CANONICAL_GRADES if g in (set(grades) | {content_grade})]
+        for grade, values in classes.items():
+            grade_classes[grade].update(value for value in values if _string(value))
+        rows.append({
+            'id': quiz.pk,
+            'title': quiz.title,
+            'status': quiz.status,
+            'grades': list(grades),
+            'units': _session_big_units(quiz),
+        })
     return {
-        'sessions': [
-            {'id': quiz.pk, 'title': quiz.title, 'status': quiz.status}
-            for quiz in quizzes
-        ],
+        'sessions': rows,
+        'grade_classes': {
+            grade: sorted(values, key=_natural_key)
+            for grade, values in grade_classes.items() if values
+        },
     }
 
 
