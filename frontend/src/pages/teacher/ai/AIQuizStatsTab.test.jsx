@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   overview: vi.fn(),
   students: vi.fn(),
   attempts: vi.fn(),
-  items: vi.fn(),
   reset: vi.fn(),
   regrade: vi.fn(),
   practice: vi.fn(),
@@ -17,13 +16,12 @@ vi.mock("../../../api/aiQuiz.js", () => ({
   getAIQuizAnalyticsOverview: mocks.overview,
   getAIQuizAnalyticsStudents: mocks.students,
   getAIQuizAnalyticsStudentAttempts: mocks.attempts,
-  getAIQuizAnalyticsItems: mocks.items,
   resetAIQuizAttempt: mocks.reset,
   regradeAIQuizItem: mocks.regrade,
 }));
 vi.mock("../../../api/index.js", () => ({ getAdminScores: mocks.practice }));
 
-import AIQuizStatsTab from "./AIQuizStatsTab.jsx";
+import AIQuizStatsTab, { buildAnswerAnalysisHref } from "./AIQuizStatsTab.jsx";
 
 const overview = {
   quiz: {
@@ -80,36 +78,6 @@ const studentPage = {
     },
   ],
 };
-const analysis = {
-  choice_items: [
-    {
-      source_question_id: 1,
-      source_version: 2,
-      text: '执行：\n```python\nprint("<ok>")\n```',
-      correct_option: "A",
-      response_count: 2,
-      correct: 1,
-      unanswered: 0,
-      correct_rate: 50,
-      option_counts: { A: 1, B: 1, C: 0, D: 0 },
-    },
-  ],
-  programming_items: [
-    {
-      item_id: "p1",
-      title: "循环统计",
-      points: "60.0",
-      student_count: 2,
-      submitted_count: 1,
-      passed_count: 1,
-      average_best_score: 80,
-      pass_rate: 50,
-      average_submission_count: 2,
-      terminal_statuses: { succeeded: 1, wrong_answer: 1 },
-    },
-  ],
-};
-
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
@@ -118,7 +86,6 @@ beforeEach(() => {
   ]);
   mocks.overview.mockResolvedValue(overview);
   mocks.students.mockResolvedValue(studentPage);
-  mocks.items.mockResolvedValue(analysis);
   mocks.attempts.mockResolvedValue({
     pagination: { page: 1, pages: 1, total: 1 },
     results: [
@@ -199,17 +166,38 @@ describe("AIQuizStatsTab Step 10", () => {
     expect(screen.getByText("每 5 秒自动刷新")).toBeInTheDocument();
   });
 
-  it("按冻结源选项展示选择题分布，并安全显示题干代码", async () => {
+  it("入口按钮文案为「查看答题分析」，深链接使用已应用筛选", async () => {
     const user = userEvent.setup();
-    const { container } = render(<AIQuizStatsTab />);
+    render(<AIQuizStatsTab />);
     await screen.findByText("张三");
-    await user.click(screen.getByRole("tab", { name: "题目分析" }));
-    expect(await screen.findByText(/正确率 50%/)).toBeInTheDocument();
-    expect(screen.getByText("循环统计")).toBeInTheDocument();
-    expect(container.querySelector("pre code")).toHaveTextContent(
-      'print("<ok>")',
+    const button = screen.getByRole("button", { name: /查看答题分析/ });
+    expect(button).toBeEnabled();
+
+    await user.selectOptions(screen.getByLabelText("小测年级筛选"), "七年级");
+    await user.selectOptions(screen.getByLabelText("小测班级筛选"), "1");
+    await user.click(screen.getByRole("button", { name: "查询" }));
+    await waitFor(() =>
+      expect(mocks.students).toHaveBeenLastCalledWith(
+        "7",
+        expect.objectContaining({ grade: "七年级", class_num: "1" }),
+      ),
     );
-    expect(container.querySelector("ok")).toBeNull();
+    // 概览保留，旧逐题面板与子标签已移除。
+    expect(screen.getByText("应参与")).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "题目分析" })).not.toBeInTheDocument();
+
+    expect(
+      buildAnswerAnalysisHref({
+        course: "ai", session: 7, grade: "七年级", classNum: "1", attempt: "first",
+      }),
+    ).toBe(
+      "/teacher/answer-analysis?course=ai&session=7&grade=%E4%B8%83%E5%B9%B4%E7%BA%A7&class_num=1&attempt=first",
+    );
+    expect(
+      buildAnswerAnalysisHref({
+        course: "ai", session: 7, grade: "", classNum: "", attempt: "first",
+      }),
+    ).toBe("/teacher/answer-analysis?course=ai&session=7&attempt=first");
   });
 
   it("保留题库练习成绩视图", async () => {

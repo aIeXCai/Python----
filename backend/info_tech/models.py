@@ -183,6 +183,8 @@ class QuizSession(models.Model):
     closed_at        = models.DateTimeField('关闭时间', null=True, blank=True)
     visible_grades  = models.JSONField('可见年级', default=list)    # [] 表示全部年级可见
     visible_classes = models.JSONField('可见班级', default=list)    # [] 表示所选年级全部班级可见
+    # 答题分析目录：首次发布时冻结全量候选题；None 表示旧场次，读取时按需重建。
+    analysis_catalog = models.JSONField('答题分析目录', null=True, blank=True, default=None)
     archived_at     = models.DateTimeField('删除归档时间', null=True, blank=True, db_index=True)
     # ── 海克斯抽卡（PRD 2026-11-23）──
     hex_enabled       = models.BooleanField('启用海克斯', default=True)

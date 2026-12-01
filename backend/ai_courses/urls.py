@@ -56,6 +56,9 @@ urlpatterns = [
     path('admin/quizzes/<int:pk>/analytics/students/', quiz_views.AdminAIQuizAnalyticsStudentsView.as_view(), name='admin-ai-quiz-analytics-students'),
     path('admin/quizzes/<int:pk>/analytics/students/<int:student_id>/attempts/', quiz_views.AdminAIQuizAnalyticsStudentAttemptsView.as_view(), name='admin-ai-quiz-analytics-student-attempts'),
     path('admin/quizzes/<int:pk>/analytics/items/', quiz_views.AdminAIQuizAnalyticsItemsView.as_view(), name='admin-ai-quiz-analytics-items'),
+    path('admin/answer-analysis/sessions/', quiz_views.AdminAIAnswerAnalysisSessionsView.as_view(), name='admin-ai-answer-analysis-sessions'),
+    path('admin/answer-analysis/sessions/<int:session_id>/filters/', quiz_views.AdminAIAnswerAnalysisFiltersView.as_view(), name='admin-ai-answer-analysis-filters'),
+    path('admin/answer-analysis/sessions/<int:session_id>/', quiz_views.AdminAIAnswerAnalysisDetailView.as_view(), name='admin-ai-answer-analysis-detail'),
     path('admin/students/', views.AdminStudentListView.as_view(), name='admin-student-list'),
     path('admin/scores/', views.AdminStudentScoresView.as_view(), name='admin-scores'),
 

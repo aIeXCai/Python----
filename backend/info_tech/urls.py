@@ -18,6 +18,9 @@ from .views import (
     HexCatalogView,
 )
 from .views_upload import QuestionImageUploadView
+from .answer_analysis import (
+    AnswerAnalysisSessionListView, AnswerAnalysisFiltersView, AnswerAnalysisView,
+)
 
 urlpatterns = [
     path('admin/info/classes/', ClassListView.as_view(), name='info-classes-list'),
@@ -71,4 +74,18 @@ urlpatterns = [
     path('admin/info/stats/sessions/<int:pk>/', QuizStatsSessionDetailView.as_view(), name='info-stats-session-detail'),
     path('admin/info/submissions/<int:pk>/review/', QuizSubmissionReviewView.as_view(), name='info-submission-review'),
     path('admin/info/stats/grade/<str:grade>/', QuizStatsGradeView.as_view(), name='info-stats-grade'),
+
+    # 教师端答题分析（与 AI 课共用响应结构）
+    path(
+        'admin/info/answer-analysis/sessions/',
+        AnswerAnalysisSessionListView.as_view(), name='info-answer-analysis-sessions',
+    ),
+    path(
+        'admin/info/answer-analysis/sessions/<int:session_id>/filters/',
+        AnswerAnalysisFiltersView.as_view(), name='info-answer-analysis-filters',
+    ),
+    path(
+        'admin/info/answer-analysis/sessions/<int:session_id>/',
+        AnswerAnalysisView.as_view(), name='info-answer-analysis-detail',
+    ),
 ]

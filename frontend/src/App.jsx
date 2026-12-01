@@ -10,6 +10,7 @@ import StudentDashboard from './pages/student/StudentDashboard.jsx'
 import QuizPage from './pages/student/info/QuizPage.jsx'
 import QuizResult from './pages/student/info/QuizResult.jsx'
 import TeacherDashboard from './pages/teacher/TeacherDashboard.jsx'
+import AnswerAnalysis from './pages/teacher/AnswerAnalysis.jsx'
 import StudentManagement from './pages/teacher/StudentManagement.jsx'
 import PointsAdmin from './pages/teacher/PointsAdmin.jsx'
 import InfoAdmin from './pages/teacher/InfoAdmin.jsx'
@@ -82,6 +83,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <TeacherDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/teacher/answer-analysis"
+            element={
+              <ProtectedRoute>
+                <AnswerAnalysis />
               </ProtectedRoute>
             }
           />

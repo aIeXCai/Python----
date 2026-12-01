@@ -115,6 +115,7 @@ export default function TeacherDashboard() {
             { label: '打字训练', desc: '文章模式与拼音', icon: Keyboard, color: '#185b48', dialog: true },
             { label: '学生管理', desc: '管理学生帐号', icon: Users, color: '#f59e0b', path: '/teacher/students' },
             { label: '学生积分', desc: '查看·调整·批量清零', icon: Coins, color: '#8b5cf6', path: '/teacher/points' },
+            { label: '答题分析', desc: '信息课·AI课·全对率', icon: BarChart3, color: '#ef4444', path: '/teacher/answer-analysis' },
           ].map(({ label, desc, icon: Icon, color, path, dialog }) => (
             <button
               key={label}

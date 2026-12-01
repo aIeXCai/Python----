@@ -44,6 +44,7 @@ from .analytics import (
     quiz_students,
     student_attempts,
 )
+from .answer_analysis import analysis_detail, analysis_filters, analysis_sessions
 from execution.serializers import public_task_data
 from execution.services import ExecutionRequestError
 
@@ -418,5 +419,41 @@ class AdminAIQuizAnalyticsItemsView(APIView):
     def get(self, request, pk):
         try:
             return Response(quiz_item_analysis(request.user, pk))
+        except AIQuizServiceError as exc:
+            return _error(exc)
+
+
+class AdminAIAnswerAnalysisSessionsView(APIView):
+    permission_classes = [IsTeacher]
+
+    def get(self, request):
+        try:
+            return Response(analysis_sessions(request.user))
+        except AIQuizServiceError as exc:
+            return _error(exc)
+
+
+class AdminAIAnswerAnalysisFiltersView(APIView):
+    permission_classes = [IsTeacher]
+
+    def get(self, request, session_id):
+        try:
+            return Response(analysis_filters(request.user, session_id))
+        except AIQuizServiceError as exc:
+            return _error(exc)
+
+
+class AdminAIAnswerAnalysisDetailView(APIView):
+    permission_classes = [IsTeacher]
+
+    def get(self, request, session_id):
+        try:
+            return Response(analysis_detail(
+                request.user,
+                session_id,
+                grade=request.query_params.get('grade'),
+                class_nums=request.query_params.getlist('class_num'),
+                attempt=request.query_params.get('attempt', 'first'),
+            ))
         except AIQuizServiceError as exc:
             return _error(exc)

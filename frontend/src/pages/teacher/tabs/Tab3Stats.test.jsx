@@ -18,30 +18,7 @@ vi.mock('lucide-react', () => ({
   Loader: () => <span data-testid="icon-loader">Loader</span>,
 }))
 
-const { mockSessionDetail, mockReview } = vi.hoisted(() => ({ mockSessionDetail: {
-  session_id: 1,
-  title: '第一章小测',
-  total_submissions: 2,
-  avg_score: 90,
-  avg_points: 18,
-  max_points: 20,
-  avg_ratio: 0.9,
-  pass_line: 0.6,
-  pass_rate: 100,
-  legacy_count: 0,
-  graded_count: 2,
-  ungraded_count: 0,
-  question_stats: [
-    {
-      question_id: 11, position: 1, text: '采集温湿度用哪种设备？', kind: 'single_choice',
-      points: 3.6, attempted: 2, correct: 2, correct_rate: 100, earned: 7.2, avg_earned: 3.6, avg_ratio: 1,
-    },
-    {
-      question_id: 12, position: 2, text: '把子系统与功能连线。', kind: 'match',
-      points: 7.3, attempted: 2, correct: 0, correct_rate: 0, earned: 7.3, avg_earned: 3.65, avg_ratio: 0.5,
-    },
-  ],
-},
+const { mockReview } = vi.hoisted(() => ({
 mockReview: {
   attempt_id: 9,
   session_id: 1,
@@ -66,12 +43,10 @@ mockReview: {
 }))
 
 vi.mock('../../../api/info.js', () => ({
-  getStatsSessionDetail: vi.fn(() => Promise.resolve(mockSessionDetail)),
   getAdminSubmissionReview: vi.fn(() => Promise.resolve(mockReview)),
 }))
 
-import Tab3Stats from './Tab3Stats.jsx'
-import { getStatsSessionDetail } from '../../../api/info.js'
+import Tab3Stats, { buildAnswerAnalysisHref } from './Tab3Stats.jsx'
 
 const mockStatsData = {
   students: [
@@ -356,54 +331,22 @@ describe('Tab3Stats', () => {
     // 年级切换后，selectedQuiz 应该被清空（组件内部行为）
     expect(defaultProps.setStatsFilter).toHaveBeenCalled()
   })
+  it('入口按钮文案为「查看答题分析」，深链接带课程/小测/年级/班级/口径', () => {
+    const selected = { ...defaultProps, selectedQuiz: '1', statsFilter: { grade: '七年级', class_num: '2' } }
+    render(<Tab3Stats {...selected} />)
+    const button = screen.getByRole('button', { name: /查看答题分析/ })
+    expect(button).toBeInTheDocument()
+    expect(button).toBeEnabled()
 
-  it('逐题正确率按场景分组：场景名只在组首出现一次', async () => {
-    getStatsSessionDetail.mockResolvedValueOnce({
-      ...mockSessionDetail,
-      question_stats: [
-        { ...mockSessionDetail.question_stats[0], scenario: { id: 5, name: '智慧校园', index: 1, question_count: 2 } },
-        { ...mockSessionDetail.question_stats[1], scenario: { id: 5, name: '智慧校园', index: 2, question_count: 2 } },
-      ],
+    const href = buildAnswerAnalysisHref({
+      course: 'info', session: 1, grade: '七年级', classNum: '2', attempt: 'first',
     })
-    render(<Tab3Stats {...defaultProps} selectedQuiz="1" />)
-
-    expect(await screen.findByText('智慧校园')).toBeInTheDocument()
-    expect(screen.getAllByText('智慧校园')).toHaveLength(1)
-    expect(screen.getByText('共 2 小题')).toBeInTheDocument()
-    expect(await screen.findByTestId('qstat-2')).toHaveTextContent('第 2/2 小题')
-  })
-
-  it('选定小测后显示逐题正确率，操作题按小项算得分率', async () => {
-    render(<Tab3Stats {...defaultProps} selectedQuiz="1" />)
-
-    expect(await screen.findByText('逐题正确率')).toBeInTheDocument()
-    const match = await screen.findByTestId('qstat-2')
-    expect(match).toHaveTextContent('连线题')
-    expect(match).toHaveTextContent('全对 0%')
-    expect(match).toHaveTextContent('平均得分 3.65 / 7.3 分')
-    expect(screen.getByText(/2 人提交/)).toBeInTheDocument()
-    // 卷面分口径：均分、及格率要一起露出来，避免只看百分制误判
-    const summary = screen.getByTestId('session-volume-summary')
-    expect(summary).toHaveTextContent('卷面均分 18 / 20')
-    expect(summary).toHaveTextContent('及格率 100%')
-    expect(summary).toHaveTextContent('卷面得分率 ≥ 60%')
-    // 两个口径的说明要写清楚，操作题部分对不算全对
-    expect(screen.getByText(/按小项（连线一对/)).toBeInTheDocument()
-  })
-
-  it('有旧格式作答时提示卷面分为折算值', async () => {
-    vi.mocked(getStatsSessionDetail).mockResolvedValueOnce({
-      ...mockSessionDetail,
-      legacy_count: 1,
-      graded_count: 1,
-      ungraded_count: 1,
-      total_submissions: 2,
-    })
-    render(<Tab3Stats {...defaultProps} selectedQuiz="1" />)
-
-    const note = await screen.findByTestId('legacy-note')
-    expect(note).toHaveTextContent('1 条为旧格式')
-    expect(note).toHaveTextContent('按百分制折算')
+    expect(href).toBe('/teacher/answer-analysis?course=info&session=1&grade=%E4%B8%83%E5%B9%B4%E7%BA%A7&class_num=2&attempt=first')
+    // 未选班级时不带 class_num。
+    expect(buildAnswerAnalysisHref({
+      course: 'info', session: 1, grade: '七年级', classNum: '', attempt: 'first',
+    })).not.toContain('class_num')
+    expect(screen.queryByText('逐题正确率')).not.toBeInTheDocument()
   })
 
   it('点「看答卷」打开逐题解析弹窗，展示小项对照与解析', async () => {

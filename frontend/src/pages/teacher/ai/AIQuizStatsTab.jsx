@@ -6,24 +6,19 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
-  Code2,
   Download,
   FileClock,
-  HelpCircle,
   Loader,
   RefreshCw,
   Search,
-  Users,
 } from "lucide-react";
 
 import { getAdminScores } from "../../../api/index.js";
 import {
-  getAIQuizAnalyticsItems,
   getAIQuizAnalyticsOverview,
   getAIQuizAnalyticsStudents,
   getAIQuizzes,
 } from "../../../api/aiQuiz.js";
-import RichQuestionText from "../../../components/RichQuestionText.jsx";
 import { GRADES } from "../../../constants/grades.js";
 import "./AIQuizStatsTab.css";
 
@@ -39,6 +34,18 @@ const LABEL = {
   superseded: "历史作答",
 };
 const score = (value) => (value == null ? "—" : `${value} 分`);
+
+// 深链接参数集中构造，便于测试校验；跳转仍用 window.location.href 规避 Router context 问题。
+// eslint-disable-next-line react-refresh/only-export-components
+export function buildAnswerAnalysisHref({ course, session, grade, classNum, attempt }) {
+  const params = new URLSearchParams();
+  params.set("course", course);
+  params.set("session", String(session));
+  if (grade) params.set("grade", grade);
+  if (classNum) params.append("class_num", String(classNum));
+  params.set("attempt", attempt);
+  return `/teacher/answer-analysis?${params.toString()}`;
+}
 
 function initialLampThresholds() {
   try {
@@ -266,12 +273,7 @@ export default function AIQuizStatsTab() {
   const [mode, setMode] = useState("quiz");
   const [quizzes, setQuizzes] = useState([]);
   const [quizId, setQuizId] = useState("");
-  const [view, setView] = useState("students");
   const [overview, setOverview] = useState(null);
-  const [analysis, setAnalysis] = useState({
-    choice_items: [],
-    programming_items: [],
-  });
   const [students, setStudents] = useState({
     results: [],
     lamp_students: [],
@@ -306,12 +308,7 @@ export default function AIQuizStatsTab() {
   const loadSummary = useCallback(async () => {
     if (!quizId) return;
     try {
-      const [summary, items] = await Promise.all([
-        getAIQuizAnalyticsOverview(quizId),
-        getAIQuizAnalyticsItems(quizId),
-      ]);
-      setOverview(summary);
-      setAnalysis(items);
+      setOverview(await getAIQuizAnalyticsOverview(quizId));
       setError("");
     } catch (reason) {
       setError(reason.message);
@@ -390,6 +387,17 @@ export default function AIQuizStatsTab() {
     link.download = `${overview?.quiz?.title || "AI小测"}-学生成绩.csv`;
     link.click();
     URL.revokeObjectURL(url);
+  };
+  const openAnswerAnalysis = () => {
+    if (!quizId) return;
+    window.location.href = buildAnswerAnalysisHref({
+      course: "ai",
+      session: quizId,
+      // 用已应用的筛选项，而不是输入框中尚未查询的条件。
+      grade: applied.grade,
+      classNum: applied.class_num,
+      attempt: "first",
+    });
   };
   const cards = useMemo(
     () =>
@@ -480,6 +488,10 @@ export default function AIQuizStatsTab() {
               <RefreshCw size={14} />
               刷新统计
             </button>
+            <button disabled={!quizId} onClick={openAnswerAnalysis}>
+              <BarChart3 size={14} />
+              查看答题分析
+            </button>
           </div>
           {error && (
             <div role="alert" className="ai-stats-error">
@@ -501,48 +513,20 @@ export default function AIQuizStatsTab() {
                   </div>
                 ))}
               </div>
-              <div
-                className="ai-stats-subtabs"
-                role="tablist"
-                aria-label="小测统计视图"
-              >
-                <button
-                  role="tab"
-                  aria-selected={view === "students"}
-                  className={view === "students" ? "active" : ""}
-                  onClick={() => setView("students")}
-                >
-                  <Users size={16} />
-                  学生明细
-                </button>
-                <button
-                  role="tab"
-                  aria-selected={view === "items"}
-                  className={view === "items" ? "active" : ""}
-                  onClick={() => setView("items")}
-                >
-                  <HelpCircle size={16} />
-                  题目分析
-                </button>
-              </div>
-              {view === "students" ? (
-                <StudentsPanel
-                  loading={loading}
-                  filters={filters}
-                  setFilters={setFilters}
-                  apply={() => {
-                    setPage(1);
-                    setApplied(filters);
-                  }}
-                  students={students}
-                  setPage={setPage}
-                  exportRows={exportRows}
-                  threshold={threshold}
-                  setThreshold={setThreshold}
-                />
-              ) : (
-                <AnalysisPanel data={analysis} />
-              )}
+              <StudentsPanel
+                loading={loading}
+                filters={filters}
+                setFilters={setFilters}
+                apply={() => {
+                  setPage(1);
+                  setApplied(filters);
+                }}
+                students={students}
+                setPage={setPage}
+                exportRows={exportRows}
+                threshold={threshold}
+                setThreshold={setThreshold}
+              />
             </>
           )}
         </div>
@@ -707,113 +691,6 @@ function StudentsPanel({
           )}
         </aside>
       </div>
-    </div>
-  );
-}
-
-function AnalysisPanel({ data }) {
-  return (
-    <div className="ai-analysis-grid">
-      <section className="ai-stats-panel">
-        <h3>
-          <HelpCircle size={17} />
-          选择题分析
-        </h3>
-        <div className="ai-choice-analysis">
-          {!data.choice_items.length ? (
-            <div className="ai-stats-empty">暂无选择题统计</div>
-          ) : (
-            data.choice_items.map((item, index) => (
-              <article
-                key={`${item.source_question_id}:${item.source_version}`}
-              >
-                <header>
-                  <b>
-                    {index + 1}. 正确率 {item.correct_rate ?? 0}%
-                  </b>
-                  <span>
-                    {item.correct}/{item.response_count} 人答对 ·{" "}
-                    {item.unanswered} 人未答
-                  </span>
-                </header>
-                <RichQuestionText value={item.text} />
-                <div className="ai-option-bars">
-                  {"ABCD".split("").map((letter) => (
-                    <div key={letter}>
-                      <span
-                        className={
-                          letter === item.correct_option ? "correct" : ""
-                        }
-                      >
-                        {letter}
-                        {letter === item.correct_option ? "（正确）" : ""}
-                      </span>
-                      <div>
-                        <i
-                          style={{
-                            width: `${item.response_count ? (item.option_counts[letter] * 100) / item.response_count : 0}%`,
-                          }}
-                        />
-                      </div>
-                      <b>{item.option_counts[letter]} 人</b>
-                    </div>
-                  ))}
-                </div>
-              </article>
-            ))
-          )}
-        </div>
-      </section>
-      <section className="ai-stats-panel">
-        <h3>
-          <Code2 size={17} />
-          编程题分析
-        </h3>
-        <div className="ai-program-analysis">
-          {!data.programming_items.length ? (
-            <div className="ai-stats-empty">暂无编程题统计</div>
-          ) : (
-            data.programming_items.map((item) => (
-              <article key={item.item_id}>
-                <header>
-                  <strong>{item.title}</strong>
-                  <span>{item.points} 分</span>
-                </header>
-                <div>
-                  <b>{item.average_best_score ?? "—"}</b>
-                  <span>平均最高分</span>
-                </div>
-                <dl>
-                  <div>
-                    <dt>提交人数</dt>
-                    <dd>
-                      {item.submitted_count}/{item.student_count}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>满分人数</dt>
-                    <dd>{item.passed_count}</dd>
-                  </div>
-                  <div>
-                    <dt>满分率</dt>
-                    <dd>{item.pass_rate ?? 0}%</dd>
-                  </div>
-                  <div>
-                    <dt>人均提交</dt>
-                    <dd>{item.average_submission_count}</dd>
-                  </div>
-                </dl>
-                <p>
-                  常见结果：
-                  {Object.entries(item.terminal_statuses || {})
-                    .map(([key, value]) => `${key} ${value}次`)
-                    .join(" · ") || "暂无提交"}
-                </p>
-              </article>
-            ))
-          )}
-        </div>
-      </section>
     </div>
   );
 }

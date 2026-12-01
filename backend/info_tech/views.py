@@ -550,12 +550,16 @@ def _open_session(session, teacher, visible_grades=None, visible_classes=None):
     except SnapshotBuildError as exc:
         raise QuizServiceError('quiz_pool_insufficient', str(exc), 409) from exc
     from django.utils import timezone
+    from .answer_analysis import sync_analysis_catalog
     session.status = QuizSession.STATUS_OPEN
     session.opened_at = timezone.now()
     session.closed_at = None
-    session.save(update_fields=[
-        'status', 'opened_at', 'closed_at', 'visible_grades', 'visible_classes', 'updated_at',
-    ])
+    # 目录生成与开放状态一起落库：任一失败都回滚，不留半发布场次
+    with transaction.atomic():
+        sync_analysis_catalog(session)
+        session.save(update_fields=[
+            'status', 'opened_at', 'closed_at', 'visible_grades', 'visible_classes', 'updated_at',
+        ])
     return session
 
 class QuizSessionListView(APIView):
@@ -609,6 +613,9 @@ class QuizSessionUpdateView(APIView):
                     session = serializer.save()
                     if original_status != QuizSession.STATUS_DRAFT:
                         build_quiz_snapshot(session)
+                        # 局部 import 避免与 views 循环依赖；只追加新题，已记录项不动
+                        from .answer_analysis import sync_analysis_catalog
+                        sync_analysis_catalog(session)
                     if request.data.get('is_visible') is True:
                         session = _open_session(session, request.user, session.visible_grades)
             except SnapshotBuildError as exc:
