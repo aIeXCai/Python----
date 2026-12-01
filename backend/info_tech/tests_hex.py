@@ -1596,6 +1596,32 @@ class GrayReshapeCardTests(HexQuizMixin, APITestCase):
         response = self.submit_answers(self.answers())
         self.assertEqual(response.json()['score'], 100.0)
 
+    def test_redraw_away_from_question_sea_restores_original_paper(self):
+        """换掉题海无边时，追加的 0 分题必须一起撤掉。
+
+        否则会出现「卡面写着小字诅咒、卷子却有 15 题」：那几道题 points=0，
+        换卡后 sea_item_ids 被重置，它们既拿不到 +4 奖励，又永远算 0 分。
+        """
+        self.only_allow('question_sea')
+        self.assertEqual(self.draw().json()['hex']['card']['id'], 'question_sea')
+        self.assertEqual(len(self.snapshot_items()), 6)
+
+        # 换卡要 100 积分，这里直接塞一次免费刷新
+        self.attempt.refresh_from_db()
+        self.attempt.hex_effects = {**self.attempt.hex_effects, 'free_redraws': 1}
+        self.attempt.save(update_fields=['hex_effects'])
+        self.only_allow('tiny_font')
+        redraw = self.draw(refresh=True)
+
+        self.assertIn(redraw.status_code, (200, 201))
+        self.assertEqual(redraw.json()['hex']['card']['id'], 'tiny_font')
+        items = self.snapshot_items()
+        self.assertEqual(len(items), 4)
+        self.assertFalse(any(item.get('bonus_only') for item in items))
+        self.assertEqual([item['position'] for item in items], [1, 2, 3, 4])
+        # 换卡接口要顺带把回滚后的试卷发给前端，否则页面还挂着 6 题
+        self.assertEqual(len(redraw.json()['questions']), 4)
+
     # ── 错题洗牌 ──────────────────────────────────────────────────────────
 
     def test_wrong_shuffle_replaces_current_question_and_clears_answer(self):

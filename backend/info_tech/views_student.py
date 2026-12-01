@@ -269,8 +269,9 @@ class HexDrawView(APIView):
             'server_time': timezone.now(),
             'remaining_seconds': _remaining_seconds(attempt),
         }
-        if attempt.hex_card == 'question_sea':
-            # 「题海无边」抽到即加题，前端要立刻拿到加长后的试卷
+        if attempt.hex_card == 'question_sea' or refresh:
+            # 「题海无边」抽到即加题，前端要立刻拿到加长后的试卷；
+            # 换卡时反向同理——换掉题海无边会把追加的题撤掉，前端也得跟着回滚。
             payload.update(
                 questions=student_snapshot_questions(attempt.snapshot_json),
                 saved_answers=attempt.answers,

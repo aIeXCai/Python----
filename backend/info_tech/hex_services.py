@@ -237,6 +237,21 @@ def draw_card(attempt, *, refresh=False):
     if original_deadline:
         update_fields.append('deadline_at')
 
+    if refresh and old_effects.get('sea_item_ids'):
+        # 换掉「题海无边」时，把它追加的题一起撤掉。
+        # 这些题 points=0，靠 effects 里的 sea_item_ids 认领「答对 +4」；
+        # 上面重置 hex_effects 后认领名单就没了，留在卷面只会变成永远 0 分的幽灵题，
+        # 学生还会看到卡面写着别的效果、卷子却多出一截（如 10 题变 15 题）。
+        retired = set(old_effects['sea_item_ids'])
+        snapshot = attempt.snapshot_json or {}
+        items = list(snapshot.get('questions') or [])
+        kept = [item for item in items if item.get('item_id') not in retired]
+        if len(kept) != len(items):
+            for index, item in enumerate(kept, start=1):
+                item['position'] = index
+            attempt.snapshot_json = {**snapshot, 'questions': kept}
+            update_fields.append('snapshot_json')
+
     if card['id'] == 'redraw_gift':
         # 抽到即返还积分，并留一次免费刷新给下一次换卡。
         attempt.hex_effects['free_redraws'] = free_redraws + int(

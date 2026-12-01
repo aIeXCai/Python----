@@ -535,3 +535,64 @@ describe('QuizPage 灰色干扰卡', () => {
     )
   })
 })
+
+describe('QuizPage 换卡', () => {
+  const makeQuestions = (count) => Array.from({ length: count }, (_, index) => ({
+    item_id: `item-${index + 1}`,
+    position: index + 1,
+    text: `第${index + 1}题`,
+    options: { A: '选项A', B: '选项B', C: '选项C', D: '选项D' },
+  }))
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.setItem('user', JSON.stringify({ display_name: '学生', grade: '七年级', class_num: '1' }))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('换掉题海无边后题面回到原来的长度', async () => {
+    // 首次进入还没抽卡：runHexDraw 会自动抽，「题海无边」把 10 题撑到 15 题
+    mockStart.mockResolvedValue({
+      ...grayAttempt('question_sea'),
+      questions: makeQuestions(10),
+      hex: { enabled: true, opted_in: true, effects: {} },
+    })
+    mockDrawHex.mockResolvedValueOnce({
+      hex: {
+        card: { id: 'question_sea', name: '题海无边', rarity: 'gray', effect: '', params: {} },
+        effects: {},
+        redraw: { available: true, free_available: true, cost: 0, balance: 0 },
+      },
+      questions: makeQuestions(15),
+      saved_answers: {},
+    })
+    // 换卡到小字诅咒：后端回滚了追加题，卷面回到 10 题
+    mockDrawHex.mockResolvedValueOnce({
+      hex: {
+        card: { id: 'tiny_font', name: '小字诅咒', rarity: 'gray', effect: '', params: {} },
+        effects: {},
+        redraw: { available: false, free_available: false, cost: 100 },
+      },
+      questions: makeQuestions(10),
+      saved_answers: {},
+    })
+
+    render(<QuizPage />)
+    await screen.findByText('可信小测')
+
+    // 抽卡揭示动画 3.2s，测试里直接点卡片跳过
+    fireEvent.click(await screen.findByRole('button', { name: '点击跳过抽卡动画' }))
+    fireEvent.click(await screen.findByRole('button', { name: /免费刷新一次/ }))
+    await waitFor(() => expect(mockDrawHex).toHaveBeenCalledTimes(2))
+    fireEvent.click(await screen.findByRole('button', { name: '点击跳过抽卡动画' }))
+    fireEvent.click(await screen.findByRole('button', { name: '接受命运' }))
+
+    // 卡面换成了小字诅咒，卷面也必须回到 10 题，不能再挂着 15 题
+    await waitFor(() => expect(screen.getByText(/第 1 \/ 10 页/)).toBeTruthy())
+    expect(screen.queryByText(/第 1 \/ 15 页/)).toBeNull()
+  })
+})

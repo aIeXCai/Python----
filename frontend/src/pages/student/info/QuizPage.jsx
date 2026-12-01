@@ -694,6 +694,15 @@ export default function QuizPage() {
         setHexRedraw(drawn.hex.redraw || null)
         restoreHexState(drawn.hex)
         syncClock(drawn)
+        // 换掉「题海无边」时后端会把追加的题撤掉，题面要跟着回滚，
+        // 否则卡面换成小字诅咒、卷子还挂着 15 题
+        if (Array.isArray(drawn.questions)) {
+          const fresh = drawn.saved_answers || {}
+          answersRef.current = fresh
+          lastSavedRef.current = answerKey(fresh, backupAnswersRef.current)
+          setAnswers(fresh)
+          setQuestions(drawn.questions.map(item => ({ ...item, id: item.item_id })))
+        }
       }
     } catch (err) {
       setHexError(err?.message || '刷新失败，请稍后再试')
