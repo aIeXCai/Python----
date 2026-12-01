@@ -1,7 +1,7 @@
 # AI 混合题库 Step 8 验收报告
 
 报告日期：2026-09-11
-对应 DEV：`docs/dev/2026-09-11-ai-mixed-question-bank-quiz-dev.md`
+对应 DEV：[DEV 归档](../archive/dev/2026-09-11-ai-mixed-question-bank-quiz-dev.md)
 实施范围：Step 8（教师端自由组卷 UI）
 
 ## 1. 已完成能力

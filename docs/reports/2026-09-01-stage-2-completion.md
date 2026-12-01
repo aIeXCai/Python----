@@ -1,8 +1,8 @@
 # 阶段 2 完成报告：MySQL 接入与数据迁移
 
 完成日期：2026-09-01
-关联 PRD：`docs/prd/2026-09-01-mysql-migration-prd.md`
-关联 DEV：`docs/dev/2026-09-01-mysql-migration-dev.md`
+关联 PRD：[PRD 归档](../archive/prd/2026-09-01-mysql-migration-prd.md)
+关联 DEV：[DEV 归档](../archive/dev/2026-09-01-mysql-migration-dev.md)
 
 ## 1. 完成内容
 

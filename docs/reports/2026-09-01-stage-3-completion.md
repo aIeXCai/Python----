@@ -2,8 +2,8 @@
 
 文档日期：2026-09-01
 文档状态：阶段 3 已完成
-对应 PRD：`docs/prd/2026-09-01-account-student-data-security-prd.md`
-对应 DEV：`docs/dev/2026-09-01-account-student-data-security-dev.md`
+对应 PRD：[PRD 归档](../archive/prd/2026-09-01-account-student-data-security-prd.md)
+对应 DEV：[DEV 归档](../archive/dev/2026-09-01-account-student-data-security-dev.md)
 
 ## 1. 完成内容
 

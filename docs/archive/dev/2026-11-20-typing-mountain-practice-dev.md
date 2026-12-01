@@ -1,8 +1,10 @@
 # 打字登山练习 DEV
 
+归档状态：2026-12-01 按用户决定以七、八年级现版归档。教师端按班查成绩、学生机及 45 人整班验收、三至六年级开放保留为历史计划。
+
 2026-11-20 · V0.3 · 第 1 至 3 步已验收
 
-[产品需求](../prd/2026-11-20-typing-mountain-practice-prd.md) · [交互 Demo](../prototypes/typing-mountain-demo.html) · [题库审阅](../prototypes/typing-materials/typing-bank2-review.md) · [山峰路线资料](../prototypes/8000m-peaks/route-verification.md)
+[产品需求](../prd/2026-11-20-typing-mountain-practice-prd.md) · [交互 Demo](../../prototypes/typing-mountain-demo.html) · [题库审阅](../../prototypes/typing-materials/typing-bank2-review.md) · [山峰路线资料](../../prototypes/8000m-peaks/route-verification.md)
 
 ## 1. 接入方式
 

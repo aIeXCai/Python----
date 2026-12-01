@@ -1,14 +1,16 @@
 # 打字登山练习 PRD
 
+归档状态：2026-12-01 按用户决定以七、八年级现版归档。教师端按班查成绩、学生机及 45 人整班验收、三至六年级开放保留为历史计划。
+
 日期：2026-11-20
 
 版本：V0.3，本地学生机试用
 
 开发文档：[打字登山练习 DEV](../dev/2026-11-20-typing-mountain-practice-dev.md)
 
-界面与路线预览：[打字登山交互 Demo](../prototypes/typing-mountain-demo.html) · [学生机离线试用包](../prototypes/typing-mountain-offline.html)
+界面与路线预览：[打字登山交互 Demo](../../prototypes/typing-mountain-demo.html) · [学生机离线试用包](../../prototypes/typing-mountain-offline.html)
 
-路线资料：[十四座八千米主峰路线核对](../prototypes/8000m-peaks/route-verification.md)
+路线资料：[十四座八千米主峰路线核对](../../prototypes/8000m-peaks/route-verification.md)
 
 ## 1. 目标与范围
 
@@ -61,7 +63,7 @@
 ## 6. 文章与原软件评分资料
 
 - 三至八年级题库以 `grade` 数值作为筛选字段，`grade_label` 只作展示。导入时对照平台账号年级映射并检查两字段一致。现有平台账号年级从七年级起；小学三至六年级开放前，需要先补齐账号、班级和教师管理范围中的相关年级，并验证现有课程权限。
-- 首批候选材料见[中英文原创样文 V1](../prototypes/typing-materials/original-passages-v1.md)，每种语言 3 档、每档 2 篇。档位需经过学生试打后确认。中英文均需以多篇同档文本组成连续练习队列，标题不计入正文。
+- 首批候选材料见[中英文原创样文 V1](../../prototypes/typing-materials/original-passages-v1.md)，每种语言 3 档、每档 2 篇。档位需经过学生试打后确认。中英文均需以多篇同档文本组成连续练习队列，标题不计入正文。
 - 未取得原软件资料前，先用自编的中英文长短文进行测试。正式入库记录来源、授权、标题、原文、语言、难度和版本。中文保留整段语境，便于核对多音字。
 - 取得文章后，先检查其结构、重复、标点与段落、长度分布及是否有难度标签。能一并取得的评分说明、结果页截图、用时、正确数或字速也一并核对。找不到标准时仍可按本 PRD 的可配置规则完成试用。
 

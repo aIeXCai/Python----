@@ -140,6 +140,7 @@
 - [x] 明确学生 `grade` 与教师 `managed_grade` 的边界。
 - [x] 检查所有学生、教师和管理员接口的数据范围。
 - [x] 增加跨学生、跨班级、跨年级访问测试。
+- [x] 用户确认阶段 6 已验收（2026-12-01）。
 
 完成标准：年级数据唯一、权限边界清晰，不能通过修改 URL 或请求参数越权。
 
@@ -177,7 +178,7 @@
 - [x] 用户确认“AI 题目发布管理”PRD（2026-09-04）。
 - [x] 编写“AI 题目发布管理”DEV 技术设计（2026-09-04）。
 - [x] 用户确认“AI 题目发布管理”DEV 技术设计（2026-09-04）。
-- [x] 实现 AI 题目编辑、可见/不可见、精确年级班级范围、全年级全选和 Alex 一键全校发布；学生列表、详情与正式提交均执行服务端范围校验，历史成绩保留。（2026-09-04 自动化验证通过，待手工验收）
+- [x] 实现 AI 题目编辑、可见/不可见、精确年级班级范围、全年级全选和 Alex 一键全校发布；学生列表、详情与正式提交均执行服务端范围校验，历史成绩保留。（自动化验证通过，2026-12-01 用户确认已验收通过）
 - [ ] 改造 AI 课题库上传与发布流程：云端部署初期暂时通过 Git 更新 `problems/ai/` 后执行同步；正式使用前在教师端支持上传题目 ZIP，校验目录穿越、文件类型、文件大小、编码及输入输出配对，将题目描述、模板代码和文本测试点存入 MySQL，并提供草稿、预览、发布、修改和版本记录。较大附件使用私有 OSS，数据库保存对象键与校验值；题库发布、删除权限仅授予超级管理员或后续定义的内容管理员。
 - [x] 修复此前 2 项 Django 失败测试。（2026-09-04 复核：全量 399 通过、3 跳过、0 失败）
 - [x] 修复前端测试停滞问题。（2026-09-04 复核：24 个测试文件、277 通过、2 跳过、0 失败；原记录为 21 个文件）
@@ -218,7 +219,7 @@
 
 ## 四、当前正在推进的任务
 
-当前任务：AI 题目发布管理已完成开发和自动化验证，等待用户按 `docs/deployment/ai-problem-publishing-manual-acceptance.md` 手工验收。
+AI 题目发布管理已完成，2026-12-01 用户确认已验收通过。[归档记录](archive/README.md)
 
 状态：阶段 0–4、6 的自动化验证全部通过；阶段 5 除 Step 4（Docker 沙箱）外已完成。
 
@@ -226,15 +227,13 @@
 
 阶段 5 DEV：`docs/dev/2026-09-03-student-code-runner-isolation-dev.md`
 
-阶段 6 PRD：`docs/prd/2026-09-04-data-normalization-business-permissions-prd.md`
-
-阶段 6 DEV：`docs/dev/2026-09-04-data-normalization-business-permissions-dev.md`
+阶段 6 已归档。[PRD](archive/prd/2026-09-04-data-normalization-business-permissions-prd.md) · [DEV](archive/dev/2026-09-04-data-normalization-business-permissions-dev.md)
 
 阶段 6 手工验收清单：`docs/deployment/stage-6-manual-acceptance.md`
 
 项目状态复核报告：`docs/reports/2026-09-04-project-status-review.md`
 
-下一项不依赖 Docker 的任务：待本功能手工验收后，由用户在“教师账号管理”和“AI 题库云端上传”中确定优先级。
+下一项不依赖 Docker 的任务：由用户在“教师账号管理”和“AI 题库云端上传”中确定优先级。
 
 阻塞项：阶段 5 Step 4、阶段 8 的 Runner Dockerfile 与隔离配置、阶段 10 的部署联调，均依赖 Docker。当前本机未安装 Docker。
 

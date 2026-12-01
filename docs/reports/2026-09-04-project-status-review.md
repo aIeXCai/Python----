@@ -58,7 +58,7 @@
 
 ## 7. 建议的推进顺序
 
-1. 用户完成阶段 6 手工验收（`docs/deployment/stage-6-manual-acceptance.md`）。
+1. 用户完成阶段 6 手工验收（2026-12-01 用户确认已验收）。[手工验收清单](../deployment/stage-6-manual-acceptance.md)
 2. 提交阶段 0–6 改动，建立版本基线（D-01）。
 3. 编写阶段 7「AI 辅导与未成年人数据治理」PRD —— 不依赖 Docker。
 4. 阶段 7 确认后实施；同步处理 D-02 历史文件清理。
@@ -69,5 +69,5 @@
 
 - `docs/2026-09-01-alicloud-deployment-roadmap.md`：修正阶段 5、阶段 9 条目；新增「五、本机环境事实」；更新「四、当前正在推进的任务」。
 - `docs/dev/2026-09-03-student-code-runner-isolation-dev.md`：补齐 Step 0–3 的完成标记，Step 7 标注为依赖 Step 4。
-- `docs/dev/2026-09-04-data-normalization-business-permissions-dev.md`：补齐 Step 0–6 的完成标记。
+- [阶段 6 DEV 归档](../archive/dev/2026-09-04-data-normalization-business-permissions-dev.md)：补齐 Step 0–6 的完成标记。
 - `docs/reports/2026-09-04-project-status-review.md`：本报告。

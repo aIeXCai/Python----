@@ -1,7 +1,7 @@
 # AI 混合题库与自由组卷 Step 0 完成报告
 
 日期：2026-09-11
-对应 DEV：`docs/dev/2026-09-11-ai-mixed-question-bank-quiz-dev.md`
+对应 DEV：[DEV 归档](../archive/dev/2026-09-11-ai-mixed-question-bank-quiz-dev.md)
 阶段：Step 0 基线与契约保护
 结果：已完成，等待用户确认后进入 Step 1
 
@@ -71,7 +71,7 @@ Step 0 保持现有学生端展示语义，将旧题库练习统一为：
 - `backend/ai_courses/tests.py`
 - `frontend/src/pages/student/StudentDashboard.jsx`
 - `frontend/src/pages/student/StudentDashboard.test.jsx`
-- `docs/dev/2026-09-11-ai-mixed-question-bank-quiz-dev.md`
+- [DEV 归档](../archive/dev/2026-09-11-ai-mixed-question-bank-quiz-dev.md)
 
 ## 4. 最终验证
 

@@ -1,8 +1,8 @@
 # 阶段 4：信息课小测可信度完成报告
 
 完成日期：2026-09-02
-关联 PRD：`docs/prd/2026-09-02-info-quiz-integrity-prd.md`
-关联 DEV：`docs/dev/2026-09-02-info-quiz-integrity-dev.md`
+关联 PRD：[PRD 归档](../archive/prd/2026-09-02-info-quiz-integrity-prd.md)
+关联 DEV：[DEV 归档](../archive/dev/2026-09-02-info-quiz-integrity-dev.md)
 
 ## 完成结论
 

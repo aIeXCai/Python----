@@ -1,8 +1,8 @@
 # 跨平台本机 Runner 过渡方案 DEV 技术设计
 
 日期：2026-09-15
-状态：用户已确认（2026-09-15）；Step 0–7 已完成，等待进入 Step 8
-对应 PRD：`docs/prd/2026-09-15-cross-platform-local-runner-prd.md`
+状态：Step 0–7 已完成。2026-12-01 按用户决定将过渡方案归档。Step 8 的 Windows 实机验收保留为历史计划，暂无完成记录。
+对应 [PRD](../prd/2026-09-15-cross-platform-local-runner-prd.md)
 
 ## 1. 实施边界
 

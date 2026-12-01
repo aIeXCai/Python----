@@ -1,8 +1,8 @@
 # 阶段 1 完成报告：生产配置与同源 API
 
 完成日期：2026-09-01
-关联 PRD：`docs/prd/2026-09-01-production-alicloud-deployment-prd.md`
-关联 DEV：`docs/dev/2026-09-01-production-alicloud-deployment-dev.md`
+关联 PRD：[PRD 归档](../archive/prd/2026-09-01-production-alicloud-deployment-prd.md)
+关联 DEV：[DEV 归档](../archive/dev/2026-09-01-production-alicloud-deployment-dev.md)
 
 ## 1. 完成内容
 

@@ -1,8 +1,8 @@
 # 阶段 6：数据规范与业务权限 DEV 技术设计
 
 文档日期：2026-09-04
-文档状态：已实施并通过自动化验证（2026-09-04）
-对应 PRD：`docs/prd/2026-09-04-data-normalization-business-permissions-prd.md`
+文档状态：已实施并通过自动化验证。2026-12-01 用户确认已验收，归档。
+对应 [PRD](../prd/2026-09-04-data-normalization-business-permissions-prd.md)
 实施前提：本 DEV 确认后才修改数据、migration 和权限逻辑
 
 ## 1. 实施目标
