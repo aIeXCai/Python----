@@ -2,13 +2,14 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BookOpen, ClipboardList, BarChart2, ListChecks, ListOrdered, X, Home } from 'lucide-react'
 import { API_BASE_URL } from '../../api/config.js'
-import { DEFAULT_GOLD, DEFAULT_PURPLE, parseRate } from './hexRates.js'
 
 import Tab0Units from './tabs/Tab0Units'
 import Tab1Questions from './tabs/Tab1Questions'
 import OperationQuestionsTab from './tabs/OperationQuestionsTab'
 import Tab2Sessions from './tabs/Tab2Sessions'
 import Tab3Stats from './tabs/Tab3Stats'
+import { DEFAULT_GOLD, DEFAULT_PURPLE, parseRate } from './hexRates.js'
+import { splitRatio, validateRatio } from './difficultyRatio.js'
 
 const API = API_BASE_URL
 const DIFFICULTY_COLORS = { easy: '#38ef7d', medium: '#f59e0b', hard: '#ef4444' }
@@ -87,7 +88,7 @@ export default function InfoAdmin() {
   const [sModal, setSModal] = useState({ open: false, mode: 'create', data: null })
   const [sForm, setSForm] = useState({
     name: '', grade: initialGrade, units: [], duration: 30,
-    question_count: 10, difficulty_ratio: { easy: 10 }, visible_classes: [],
+    question_count: 10, difficulty_ratio: splitRatio(10), difficulty_auto: true, visible_classes: [],
     choice_points: 0, operation_points: 0,
     operation_questions: [],
   })
@@ -376,7 +377,8 @@ export default function InfoAdmin() {
     // 列表里已按年级筛选时，新建小测默认落在该年级，省得再选一次
     setSForm({
       name: '', grade: grade || unitGradeFilter, units: [], duration: 30, question_count: 10,
-      difficulty_ratio: { easy: 10 }, visible_classes: [],
+      // 缺省按 7:2:1 分三档；以前写死 {easy: 10}，导致界面建的小测永远抽不到中等和困难
+      difficulty_ratio: splitRatio(10), difficulty_auto: true, visible_classes: [],
       choice_points: 0, operation_points: 0,
       hex_enabled: true, hex_repeat_draw: false, hex_gold_rate: '33', hex_purple_rate: '17', hex_disabled_cards: [],
       operation_questions: [],
@@ -393,7 +395,9 @@ export default function InfoAdmin() {
       units: s.units || [],
       duration: s.time_limit || 30,
       question_count: s.num_questions || 0,
-      difficulty_ratio: s.difficulty_ratio || {},
+      // 老场次可能只有 {easy: N}，补齐另外两档，避免输入框 undefined
+      difficulty_ratio: { easy: 0, medium: 0, hard: 0, ...(s.difficulty_ratio || {}) },
+      difficulty_auto: false,
       visible_classes: s.visible_classes || [],
       choice_points: Number.isFinite(s.choice_points) ? s.choice_points : 0,
       operation_points: Number.isFinite(s.operation_points) ? s.operation_points : 0,
@@ -410,6 +414,14 @@ export default function InfoAdmin() {
 
   const handleSaveSession = async e => {
     e.preventDefault()
+    // 三档合计不能超过选择题数，否则后端直接 400；这里先拦一次，给出人话提示
+    const ratioError = Number(sForm.question_count)
+      ? validateRatio(sForm.difficulty_ratio, sForm.question_count)
+      : ''
+    if (ratioError) {
+      setSMsg({ type: 'error', text: ratioError })
+      return
+    }
     setSSaving(true)
     try {
       // 字段映射：前端 sForm → 后端 QuizSessionCreateSerializer
@@ -420,7 +432,13 @@ export default function InfoAdmin() {
         operation_questions: sForm.operation_questions || [],
         choice_points:    Number(sForm.choice_points) || 0,
         operation_points: Number(sForm.operation_points) || 0,
-        difficulty_ratio: sForm.question_count ? (sForm.difficulty_ratio || { easy: sForm.question_count }) : {},
+        difficulty_ratio: sForm.question_count
+          ? {
+              easy: Number(sForm.difficulty_ratio?.easy) || 0,
+              medium: Number(sForm.difficulty_ratio?.medium) || 0,
+              hard: Number(sForm.difficulty_ratio?.hard) || 0,
+            }
+          : {},
         time_limit:       sForm.duration,
         is_visible:       false,
         visible_grades:   sForm.grade ? [sForm.grade] : [],

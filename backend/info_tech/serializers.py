@@ -1,5 +1,6 @@
 import json
 
+from django.db.models import Count, Q
 from rest_framework import serializers
 from school_platform.question_images import externalize_inline_images
 from .models import Unit, Question, OperationQuestion, OperationScenario, QuizSession, QuizSubmission
@@ -13,18 +14,36 @@ MAX_ANSWER_ITEMS = 200
 MAX_ANSWER_BYTES = 64 * 1024
 
 
+def difficulty_counts(queryset):
+    """按难度统计题量，供组卷界面提示各档库存够不够。"""
+    counts = {'easy': 0, 'medium': 0, 'hard': 0}
+    for row in queryset.values('difficulty').annotate(total=Count('id')):
+        key = row['difficulty']
+        if key in counts:
+            counts[key] = row['total']
+    return counts
+
+
 class UnitSerializer(serializers.ModelSerializer):
     question_count = serializers.SerializerMethodField()
     operation_question_count = serializers.SerializerMethodField()
     operation_scenario_count = serializers.SerializerMethodField()
+    difficulty_counts = serializers.SerializerMethodField()
     sections = serializers.SerializerMethodField()
 
     class Meta:
         model = Unit
         fields = [
             'id', 'grade', 'parent', 'name', 'display_name', 'order',
-            'question_count', 'operation_question_count', 'operation_scenario_count', 'sections',
+            'question_count', 'operation_question_count', 'operation_scenario_count',
+            'difficulty_counts', 'sections',
         ]
+
+    def get_difficulty_counts(self, obj):
+        queryset = Question.objects.filter(unit_id=obj.pk)
+        if obj.parent_id is None:
+            queryset = Question.objects.filter(Q(unit_id=obj.pk) | Q(unit__parent_id=obj.pk))
+        return difficulty_counts(queryset)
 
     def get_question_count(self, obj):
         # 大单元本身不挂题，题都在小节里，所以大单元要累加子节点，否则列表永远显示 0
@@ -56,13 +75,18 @@ class UnitSectionSerializer(serializers.ModelSerializer):
     question_count = serializers.IntegerField(source='questions.count', read_only=True)
     operation_question_count = serializers.IntegerField(source='operation_questions.count', read_only=True)
     operation_scenario_count = serializers.IntegerField(source='operation_scenarios.count', read_only=True)
+    difficulty_counts = serializers.SerializerMethodField()
 
     class Meta:
         model = Unit
         fields = [
             'id', 'grade', 'parent', 'name', 'display_name', 'order',
             'question_count', 'operation_question_count', 'operation_scenario_count',
+            'difficulty_counts',
         ]
+
+    def get_difficulty_counts(self, obj):
+        return difficulty_counts(obj.questions.all())
 
 
 class QuestionSerializer(serializers.ModelSerializer):

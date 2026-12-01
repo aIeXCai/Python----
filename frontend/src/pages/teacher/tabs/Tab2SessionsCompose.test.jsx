@@ -24,7 +24,7 @@ const units = [{
   id: 9,
   name: 'unit_1',
   display_name: '第一单元 物联网',
-  sections: [{ id: 10, name: 'unit_1_1', display_name: '1.1 感知层' }],
+  sections: [{ id: 10, name: 'unit_1_1', display_name: '1.1 感知层', difficulty_counts: { easy: 6, medium: 3, hard: 1 } }],
 }]
 
 const operationQuestions = [
@@ -68,10 +68,10 @@ beforeEach(() => {
   })
 })
 
-function Harness({ questionCount = 0, operations = [], choicePoints = 0, operationPoints = 0 }) {
+function Harness({ questionCount = 0, operations = [], choicePoints = 0, operationPoints = 0, ratio = {}, ratioAuto = false, selectedUnits = [] }) {
   const [sForm, setSForm] = useState({
-    name: '测试小测', grade: '八年级', units: [], duration: 20,
-    question_count: questionCount, difficulty_ratio: {}, visible_classes: [],
+    name: '测试小测', grade: '八年级', units: selectedUnits, duration: 20,
+    question_count: questionCount, difficulty_ratio: ratio, difficulty_auto: ratioAuto, visible_classes: [],
     choice_points: choicePoints, operation_points: operationPoints,
     hex_enabled: true, hex_gold_rate: 33, hex_purple_rate: 17, hex_disabled_cards: [],
     operation_questions: operations,
@@ -231,5 +231,74 @@ describe('组卷弹窗 · 海克斯重复抽取开关', () => {
 
     await user.click(screen.getByLabelText(/启用海克斯$/))
     expect(box.disabled).toBe(true)
+  })
+})
+
+describe('组卷弹窗 · 难度配比', () => {
+  it('选择题数大于 0 时给出三档输入，并显示合计', async () => {
+    render(<Harness questionCount={10} ratio={{ easy: 7, medium: 2, hard: 1 }} />)
+    expect(await screen.findByLabelText('容易题数')).toBeTruthy()
+    expect(screen.getByLabelText('中等题数').value).toBe('2')
+    expect(screen.getByLabelText('困难题数').value).toBe('1')
+    expect(screen.getByLabelText('难度配比合计').textContent).toBe('10 / 10 题')
+    expect(screen.getByText('三档合计等于选择题数')).toBeTruthy()
+  })
+
+  it('纯操作题不显示难度配比', async () => {
+    render(<Harness questionCount={0} operations={[101]} ratio={{}} />)
+    await screen.findByText('请把传感器与功能连线。')
+    expect(screen.queryByLabelText('容易题数')).toBeNull()
+  })
+
+  it('配比还是自动状态时，改题数按 7:2:1 重排', async () => {
+    const user = userEvent.setup()
+    render(<Harness questionCount={10} ratio={{ easy: 7, medium: 2, hard: 1 }} ratioAuto />)
+    const countInput = await screen.findByLabelText('抽题数量')
+    await user.clear(countInput)
+    await user.type(countInput, '20')
+
+    await waitFor(() => expect(screen.getByLabelText('容易题数').value).toBe('14'))
+    expect(screen.getByLabelText('中等题数').value).toBe('4')
+    expect(screen.getByLabelText('困难题数').value).toBe('2')
+  })
+
+  it('手动改过某一档后，再改题数不会覆盖老师的选择', async () => {
+    const user = userEvent.setup()
+    render(<Harness questionCount={10} ratio={{ easy: 7, medium: 2, hard: 1 }} ratioAuto />)
+    const easyInput = await screen.findByLabelText('容易题数')
+    await user.clear(easyInput)
+    await user.type(easyInput, '5')
+
+    const countInput = screen.getByLabelText('抽题数量')
+    await user.clear(countInput)
+    await user.type(countInput, '20')
+
+    await waitFor(() => expect(screen.getByLabelText('抽题数量').value).toBe('20'))
+    expect(screen.getByLabelText('容易题数').value).toBe('5')
+    expect(screen.getByLabelText('中等题数').value).toBe('2')
+  })
+
+  it('点「按 7:2:1 重排」把配比按当前题数重新分配', async () => {
+    const user = userEvent.setup()
+    render(<Harness questionCount={10} ratio={{ easy: 10, medium: 0, hard: 0 }} />)
+    await user.click(await screen.findByRole('button', { name: '按 7:2:1 重排' }))
+
+    await waitFor(() => expect(screen.getByLabelText('容易题数').value).toBe('7'))
+    expect(screen.getByLabelText('中等题数').value).toBe('2')
+    expect(screen.getByLabelText('困难题数').value).toBe('1')
+  })
+
+  it('合计超过选择题数时给出错误提示', async () => {
+    render(<Harness questionCount={5} ratio={{ easy: 4, medium: 2, hard: 1 }} />)
+    expect(await screen.findByText(/超过选择题总数 5 题/)).toBeTruthy()
+    expect(screen.getByLabelText('难度配比合计').textContent).toBe('7 / 5 题')
+  })
+
+  it('所选小节库存不足时提示会补足', async () => {
+    render(<Harness questionCount={10} ratio={{ easy: 5, medium: 2, hard: 3 }} selectedUnits={[10]} />)
+    // 该小节库存 easy 6 / medium 3 / hard 1，困难要 3 道不够
+    expect(await screen.findByText(/题库 6 题/)).toBeTruthy()
+    expect(screen.getByText(/题库 1 题 · 不够/)).toBeTruthy()
+    expect(screen.getByText(/实际抽出可能与配比不一致/)).toBeTruthy()
   })
 })

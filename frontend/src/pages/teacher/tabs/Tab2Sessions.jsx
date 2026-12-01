@@ -9,6 +9,13 @@ import {
   formatPoints,
 } from '../../../utils/points.js'
 import { editRates, resolveRates } from '../hexRates.js'
+import {
+  DIFFICULTIES,
+  DIFFICULTY_LABELS,
+  ratioTotal,
+  splitRatio,
+  validateRatio,
+} from '../difficultyRatio.js'
 
 const OPERATION_KIND = {
   single_choice: { label: '单选', color: '#8b5cf6' },
@@ -16,7 +23,12 @@ const OPERATION_KIND = {
   choice_match: { label: '匹配', color: '#11998e' },
   order: { label: '排序', color: '#d97706' },
 }
-
+const SESSION_CELL_STYLE = { padding: '10px 14px' }
+const SESSION_SHORT_CELL_STYLE = { ...SESSION_CELL_STYLE, whiteSpace: 'nowrap' }
+const SESSION_TOPIC_STYLE = {
+  display: 'inline-block', padding: '2px 8px', borderRadius: 6,
+  fontSize: 11, fontWeight: 700, overflowWrap: 'anywhere',
+}
 
 export default function Tab2Sessions({
   sessions, sLoading,
@@ -191,29 +203,29 @@ export default function Tab2Sessions({
                       onMouseEnter={e => e.currentTarget.style.background = '#f8f9fa'}
                       onMouseLeave={e => e.currentTarget.style.background = 'white'}>
                       <td style={{ padding: '10px 14px', color: '#888' }}>{i + 1}</td>
-                      <td style={{ padding: '10px 14px', fontWeight: 700, color: '#333' }}>{s.title}</td>
-                      <td style={{ padding: '10px 14px' }}>
-                        <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, background: `${gradeColor(s.grade)}22`, color: gradeColor(s.grade) }}>
+                      <td style={{ ...SESSION_CELL_STYLE, minWidth: 125, fontWeight: 700, color: '#333', overflowWrap: 'anywhere' }}>{s.title}</td>
+                      <td style={SESSION_SHORT_CELL_STYLE}>
+                        <span style={{ ...SESSION_TOPIC_STYLE, background: `${gradeColor(s.grade)}22`, color: gradeColor(s.grade) }}>
                           {s.grade}
                         </span>
                       </td>
-                      <td style={{ padding: '10px 14px', color: '#555', whiteSpace: 'nowrap' }}>
+                      <td style={{ ...SESSION_CELL_STYLE, minWidth: 86, color: '#555', wordBreak: 'keep-all' }}>
                         {s.visible_classes?.length
                           ? s.visible_classes.map(value => `${value}班`).join('、')
                           : '全年级'}
                       </td>
-                      <td style={{ padding: '10px 14px' }}>
-                        <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, background: '#e8d5f5', color: '#7c3aed' }}>
+                      <td style={{ ...SESSION_CELL_STYLE, minWidth: 125 }}>
+                        <span style={{ ...SESSION_TOPIC_STYLE, background: '#e8d5f5', color: '#7c3aed' }}>
                           {s.big_unit_names?.join('、') || '—'}
                         </span>
                       </td>
-                      <td style={{ padding: '10px 14px' }}>
-                        <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, background: '#d1fae5', color: '#15803d' }}>
+                      <td style={{ ...SESSION_CELL_STYLE, minWidth: 150 }}>
+                        <span style={{ ...SESSION_TOPIC_STYLE, background: '#d1fae5', color: '#15803d' }}>
                           {s.section_names?.join('、') || '—'}
                         </span>
                       </td>
-                      <td style={{ padding: '10px 14px', color: '#666' }}>{s.time_limit}分钟</td>
-                      <td style={{ padding: '10px 14px', color: '#666' }}>
+                      <td style={{ ...SESSION_SHORT_CELL_STYLE, color: '#666' }}>{s.time_limit}分钟</td>
+                      <td style={{ ...SESSION_SHORT_CELL_STYLE, color: '#666' }}>
                         <span title={`选择题 ${s.num_questions} 道 · 操作题 ${s.operation_question_count || 0} 道`}>
                           {s.total_question_count ?? s.num_questions}题
                           {(s.operation_question_count || 0) > 0 && (
@@ -231,12 +243,12 @@ export default function Tab2Sessions({
                           </div>
                         )}
                       </td>
-                      <td style={{ padding: '10px 14px' }}>
-                        <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, background: status.bg, color: status.color }}>
+                      <td style={SESSION_SHORT_CELL_STYLE}>
+                        <span style={{ ...SESSION_TOPIC_STYLE, background: status.bg, color: status.color }}>
                           {status.label}
                         </span>
                       </td>
-                      <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
+                      <td style={SESSION_SHORT_CELL_STYLE}>
                         {s.status === 'open' ? (
                           <button onClick={() => handleEndSession(s.id)} style={{ background: 'none', border: '1px solid #f59e0b', borderRadius: 6, cursor: 'pointer', color: '#f59e0b', padding: '3px 10px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                             结束
@@ -329,6 +341,67 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
 
   // ── 分块卷面分（与后端 quiz_snapshot 同口径）──
   const choiceQuestionCount = Number(sForm.question_count) || 0
+
+  // ── 难度配比 ──
+  // 后端严格按配比抽题：某一档填 0 就一道都不抽。所以三档必须显式给值。
+  const difficultyRatio = {
+    easy: Number(sForm.difficulty_ratio?.easy) || 0,
+    medium: Number(sForm.difficulty_ratio?.medium) || 0,
+    hard: Number(sForm.difficulty_ratio?.hard) || 0,
+  }
+  const ratioSum = ratioTotal(difficultyRatio)
+  const ratioError = choiceQuestionCount
+    ? validateRatio(difficultyRatio, choiceQuestionCount)
+    : ''
+  // 所选小节里各难度实际有多少题，用来提示「库存不够，抽不满」
+  const ratioStock = useMemo(() => {
+    const totals = { easy: 0, medium: 0, hard: 0 }
+    const chosen = new Set(sForm.units || [])
+    modalUnits.forEach(unit => {
+      if (unit.is_big || !chosen.has(unit.id)) return
+      const counts = unit.difficulty_counts || {}
+      DIFFICULTIES.forEach(key => { totals[key] += Number(counts[key]) || 0 })
+    })
+    return totals
+  }, [modalUnits, sForm.units])
+  const hasBigUnitSelected = modalUnits.some(u => u.is_big && (sForm.units || []).includes(u.id))
+  const ratioShortOfStock = DIFFICULTIES.filter(
+    key => difficultyRatio[key] > (ratioStock[key] || 0),
+  )
+
+  function handleQuestionCountChange(value) {
+    const next = Math.max(0, parseInt(value, 10) || 0)
+    setSForm(previous => ({
+      ...previous,
+      question_count: next,
+      // 配比还处于「自动」状态时跟着题数重排；老师手动改过就保留他的设置
+      difficulty_ratio: previous.difficulty_auto
+        ? splitRatio(next)
+        : (previous.difficulty_ratio || {}),
+    }))
+  }
+
+  function handleDifficultyChange(key, value) {
+    const next = Math.max(0, parseInt(value, 10) || 0)
+    setSForm(previous => ({
+      ...previous,
+      difficulty_auto: false,
+      difficulty_ratio: {
+        easy: 0, medium: 0, hard: 0,
+        ...(previous.difficulty_ratio || {}),
+        [key]: next,
+      },
+    }))
+  }
+
+  function handleResetRatio() {
+    setSForm(previous => ({
+      ...previous,
+      difficulty_auto: true,
+      difficulty_ratio: splitRatio(previous.question_count),
+    }))
+  }
+
   const choicePointsSetting = Number(sForm.choice_points) || 0
   const operationPointsSetting = Number(sForm.operation_points) || 0
   const selectedOperationRows = useMemo(
@@ -645,12 +718,84 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
           <div>
             <label style={{ fontSize: 12, fontWeight: 600, color: '#666', display: 'block', marginBottom: 4 }}>抽题数量</label>
             <input type="number" value={sForm.question_count}
-              onChange={e => setSForm(p => ({ ...p, question_count: Math.max(0, parseInt(e.target.value, 10) || 0) }))}
+              aria-label="抽题数量"
+              onChange={e => handleQuestionCountChange(e.target.value)}
               min={0} max={50} style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1.5px solid #ddd', fontSize: 13, boxSizing: 'border-box' }} />
             <div style={{ marginTop: 4, fontSize: 11, color: '#888' }}>
               从所选小节随机抽，0 表示这场只考操作题
             </div>
           </div>
+
+          {choiceQuestionCount > 0 && (
+            <div style={{ border: '1.5px solid #e6e8ef', borderRadius: 10, padding: '10px 12px', background: '#fafbff' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                <span style={{ fontSize: 13, fontWeight: 700, color: '#445' }}>
+                  难度配比
+                  <span style={{ fontSize: 11, fontWeight: 400, color: '#8a90a0', marginLeft: 8 }}>
+                    填 0 的档位一道都不会抽
+                  </span>
+                </span>
+                <span aria-label="难度配比合计" style={{ fontSize: 12, fontWeight: 700, color: ratioError ? '#dc3545' : '#667eea' }}>
+                  {ratioSum} / {choiceQuestionCount} 题
+                </span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+                <button
+                  type="button"
+                  onClick={handleResetRatio}
+                  style={{
+                    border: '1px solid #d6d9e6', background: 'white', color: '#667eea',
+                    borderRadius: 6, fontSize: 11, padding: '2px 8px', cursor: 'pointer',
+                  }}
+                >
+                  按 7:2:1 重排
+                </button>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                {DIFFICULTIES.map(key => {
+                  const short = difficultyRatio[key] > (ratioStock[key] || 0)
+                  return (
+                    <div key={key}>
+                      <label style={{ fontSize: 12, fontWeight: 600, color: '#666', display: 'block', marginBottom: 4 }}>
+                        {DIFFICULTY_LABELS[key]}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={choiceQuestionCount}
+                        aria-label={`${DIFFICULTY_LABELS[key]}题数`}
+                        value={difficultyRatio[key]}
+                        onChange={e => handleDifficultyChange(key, e.target.value)}
+                        style={{
+                          width: '100%', padding: '7px 8px', borderRadius: 8, fontSize: 13, boxSizing: 'border-box',
+                          border: `1.5px solid ${short ? '#f0b429' : '#ddd'}`,
+                          background: 'white', color: '#333',
+                        }}
+                      />
+                      <div style={{ marginTop: 3, fontSize: 11, color: short ? '#b45309' : '#8a90a0' }}>
+                        题库 {ratioStock[key]} 题{short ? ' · 不够' : ''}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+              <div style={{ marginTop: 6, fontSize: 11, color: ratioError ? '#dc3545' : '#8a90a0' }}>
+                {ratioError || (ratioSum < choiceQuestionCount
+                  ? `剩余 ${choiceQuestionCount - ratioSum} 题将从全部难度里随机补足`
+                  : '三档合计等于选择题数')}
+              </div>
+              {ratioShortOfStock.length > 0 && !ratioError && (
+                <div style={{ marginTop: 4, fontSize: 11, color: '#b45309' }}>
+                  所选小节的中等/困难题库存不足时，后端会自动用其他难度补足，实际抽出可能与配比不一致。
+                </div>
+              )}
+              {hasBigUnitSelected && (
+                <div style={{ marginTop: 4, fontSize: 11, color: '#b45309' }}>
+                  大单元本身不挂题，请展开勾选下面的小节，否则抽不到题。
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 分块分值：选择题 / 操作题各自设总分，块内按比例分配 */}
           <div style={{ border: '1.5px solid #e6e8ef', borderRadius: 10, padding: '10px 12px', background: '#fafbff' }}>

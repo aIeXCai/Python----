@@ -62,6 +62,24 @@ class UnitAPITest(APITestCase):
         for u in resp.data:
             self.assertIsNone(u.get('parent'))
 
+    def test_unit_list_reports_difficulty_counts(self):
+        """单元接口带各难度库存，组卷界面据此提示够不够"""
+        Question.objects.create(unit=self.sec1, difficulty='easy', text='易1', answer='A',
+                                option_a='对', option_b='错', option_c='不确定', option_d='以上都不对')
+        Question.objects.create(unit=self.sec1, difficulty='medium', text='中1', answer='A',
+                                option_a='对', option_b='错', option_c='不确定', option_d='以上都不对')
+        Question.objects.create(unit=self.sec2, difficulty='hard', text='难1', answer='A',
+                                option_a='对', option_b='错', option_c='不确定', option_d='以上都不对')
+
+        resp = self.client.get('/api/admin/info/units/?grade=七年级', HTTP_AUTHORIZATION=f'Token {self.token}')
+        self.assertEqual(resp.status_code, 200)
+        big = resp.data[0]
+        # 大单元统计各小节合计
+        self.assertEqual(big['difficulty_counts'], {'easy': 1, 'medium': 1, 'hard': 1})
+        sections = {row['name']: row for row in big['sections']}
+        self.assertEqual(sections['sec_1_1']['difficulty_counts'], {'easy': 1, 'medium': 1, 'hard': 0})
+        self.assertEqual(sections['sec_1_2']['difficulty_counts'], {'easy': 0, 'medium': 0, 'hard': 1})
+
     def test_list_big_units_filter_by_grade(self):
         """GET ?grade=七年级 — 只返回指定年级"""
         resp = self.client.get('/api/admin/info/units/?grade=七年级', HTTP_AUTHORIZATION=f'Token {self.token}')
