@@ -8,6 +8,7 @@ import {
   allocatePoints,
   formatPoints,
 } from '../../../utils/points.js'
+import { editRates, resolveRates } from '../hexRates.js'
 
 const OPERATION_KIND = {
   single_choice: { label: '单选', color: '#8b5cf6' },
@@ -405,9 +406,10 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
   // 含操作题时必须关掉海克斯（后端也会兜底写成 False）
   const hexEnabled = !hasOperations && sForm.hex_enabled !== false
   const repeatDraw = hexEnabled && sForm.hex_repeat_draw === true
-  const goldRate = Number.isFinite(sForm.hex_gold_rate) ? sForm.hex_gold_rate : 33
-  const purpleRate = Number.isFinite(sForm.hex_purple_rate) ? sForm.hex_purple_rate : 17
-  const grayRate = Math.max(0, 99 - goldRate - purpleRate)
+  const rates = resolveRates(sForm)
+  const goldRate = rates.gold
+  const purpleRate = rates.purple
+  const grayRate = rates.gray
   const disabledCards = sForm.hex_disabled_cards || []
 
   const patchHex = (patch) => setSForm(prev => ({ ...prev, ...patch }))
@@ -885,38 +887,51 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
                   </span>
                 </label>
 
-                <p style={{ fontSize: 12, color: '#666', margin: 0 }}>彩色固定占 1%。本场可在下方禁用指定卡，正式测评可禁用「满分通行证」。</p>
+                <p style={{ fontSize: 12, color: '#666', margin: 0 }}>
+                  彩色固定占 1%，灰/紫/金合计 99%。改一档，另一档会自动让位——想把紫色调成 99%，直接打 99 即可，金色会变成 0。
+                </p>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, opacity: hexEnabled ? 1 : 0.5 }}>
                   <div>
                     <label style={{ fontSize: 11, color: '#888', display: 'block', marginBottom: 3 }}>金色 %</label>
                     <input
-                      type="number" min={0} max={99 - purpleRate} value={goldRate} disabled={!hexEnabled}
-                      onChange={e => {
-                        const next = Math.max(0, Math.min(99 - purpleRate, parseInt(e.target.value, 10) || 0))
-                        patchHex({ hex_gold_rate: next })
-                      }}
+                      type="number" min={0} max={99} inputMode="numeric" aria-label="金色概率"
+                      value={sForm.hex_gold_rate ?? String(goldRate)} disabled={!hexEnabled}
+                      onChange={e => patchHex(editRates(sForm, 'gold', e.target.value))}
                       style={{ width: '100%', padding: '6px 8px', borderRadius: 7, border: '1.5px solid #ddd', fontSize: 13, boxSizing: 'border-box' }}
                     />
                   </div>
                   <div>
                     <label style={{ fontSize: 11, color: '#888', display: 'block', marginBottom: 3 }}>紫色 %</label>
                     <input
-                      type="number" min={0} max={99 - goldRate} value={purpleRate} disabled={!hexEnabled}
-                      onChange={e => {
-                        const next = Math.max(0, Math.min(99 - goldRate, parseInt(e.target.value, 10) || 0))
-                        patchHex({ hex_purple_rate: next })
-                      }}
+                      type="number" min={0} max={99} inputMode="numeric" aria-label="紫色概率"
+                      value={sForm.hex_purple_rate ?? String(purpleRate)} disabled={!hexEnabled}
+                      onChange={e => patchHex(editRates(sForm, 'purple', e.target.value))}
                       style={{ width: '100%', padding: '6px 8px', borderRadius: 7, border: '1.5px solid #ddd', fontSize: 13, boxSizing: 'border-box' }}
                     />
                   </div>
                   <div>
                     <label style={{ fontSize: 11, color: '#888', display: 'block', marginBottom: 3 }}>灰色 %（自动）</label>
                     <input
-                      type="text" value={grayRate} readOnly disabled
+                      type="text" value={grayRate} readOnly disabled aria-label="灰色概率"
                       style={{ width: '100%', padding: '6px 8px', borderRadius: 7, border: '1.5px solid #eee', background: '#f4f5f8', fontSize: 13, boxSizing: 'border-box', color: '#777' }}
                     />
                   </div>
                 </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 11, color: '#555' }}>
+                  <span style={{ fontWeight: 700 }}>本场概率</span>
+                  <span style={{ padding: '2px 7px', borderRadius: 5, background: '#f3e8ff', color: '#8d39a7', border: '1px solid #e5d0f7' }}>彩色 1%</span>
+                  <span style={{ padding: '2px 7px', borderRadius: 5, background: '#eef0ff', color: '#5b52c9', border: '1px solid #d9dcfa' }}>紫色 {purpleRate}%</span>
+                  <span style={{ padding: '2px 7px', borderRadius: 5, background: '#fdf3e0', color: '#b07812', border: '1px solid #f0dfbd' }}>金色 {goldRate}%</span>
+                  <span style={{ padding: '2px 7px', borderRadius: 5, background: '#f1f2f5', color: '#5c6068', border: '1px solid #e2e4ea' }}>灰色 {grayRate}%</span>
+                  {purpleRate === 0 && goldRate === 0 && (
+                    <span style={{ color: '#c0392b', fontWeight: 600 }}>紫/金都是 0，学生只会抽到灰色干扰卡</span>
+                  )}
+                  {purpleRate === 99 && <span style={{ color: '#5b52c9', fontWeight: 600 }}>除 1% 彩色外必抽紫卡</span>}
+                </div>
+                <p style={{ fontSize: 11, color: '#8a90a0', margin: 0, lineHeight: 1.6 }}>
+                  概率与禁用名单保存后立即对<strong>下一次抽卡</strong>生效，不需要结束小测再重开；只有「已经抽到卡」的作答会保留手里那张，不会被换成新概率。
+                </p>
 
                 {hexCatalog.length > 0 && (
                   <div>
@@ -957,6 +972,11 @@ function SessionModal({ sModal, setSModal, sForm, setSForm, sMsg, setSMsg, handl
                                       style={{ accentColor: '#667eea' }}
                                     />
                                     {card.name}
+                                    {card.params?.redo_only && (
+                                      <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: '#eef0ff', color: '#5b52c9', border: '1px solid #d9dcfa' }}>
+                                        重做专属
+                                      </span>
+                                    )}
                                     {!card.implemented && <span style={{ fontSize: 10, color: '#9aa0aa' }}>（未上线，不会抽到）</span>}
                                   </label>
                                 ))}

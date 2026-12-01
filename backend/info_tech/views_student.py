@@ -7,13 +7,14 @@ from .hex_services import (
     HexError, _rng, designate_skip, draw_for_student, hex_state, opt_in_for_student,
 )
 from .hex_cards import SWAP_CARDS
-from .hex_actions import use_interactive_hex
+from .hex_actions import toggle_time_stop, use_interactive_hex
 from .hex_swaps import shuffle_current_question
 from .models import Question, QuizSession, QuizSubmission
 from .permissions import IsStudent
 from .quiz_services import (
     QuizServiceError,
     SETTLED_STATUSES,
+    _effective_deadline,
     _remaining_seconds,
     attempt_student_payload,
     get_current_attempt,
@@ -22,7 +23,10 @@ from .quiz_services import (
     submit_attempt,
 )
 from .quiz_snapshot import result_payload, student_snapshot_questions
-from .serializers import QuizAttemptAnswersSerializer, QuizHexActionSerializer, QuizHexShuffleSerializer
+from .serializers import (
+    QuizAttemptAnswersSerializer, QuizHexActionSerializer, QuizHexShuffleSerializer,
+    QuizHexTimeStopSerializer,
+)
 
 
 def quiz_error_response(exc):
@@ -369,6 +373,34 @@ class HexShuffleView(APIView):
                 saved_answers=attempt.answers,
             )
         return Response(payload)
+
+
+class HexTimeStopView(APIView):
+    """「时间静止」：学生主动暂停 / 继续倒计时。
+
+    暂停只记时间点，不动 deadline；继续时按实际暂停时长补时并扣额度。
+    重复暂停、重复继续都幂等返回当前状态，连点不会多扣额度。
+    """
+
+    permission_classes = [IsStudent]
+
+    def post(self, request, pk):
+        serializer = QuizHexTimeStopSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            attempt = toggle_time_stop(
+                request.user, pk, data['attempt_id'], data['revision'], data['action'],
+            )
+        except HexError as exc:
+            return hex_error_response(exc)
+        return Response({
+            'hex': hex_state(attempt),
+            'revision': attempt.answer_revision,
+            'deadline_at': _effective_deadline(attempt),
+            'server_time': timezone.now(),
+            'remaining_seconds': _remaining_seconds(attempt),
+        })
 
 
 class HexActionView(APIView):

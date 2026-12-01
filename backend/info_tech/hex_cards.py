@@ -3,7 +3,8 @@
 这里是卡池的唯一真相源：后端按它抽卡与结算，前端通过 /admin/info/hex/cards/ 拉取同一份定义。
 新增卡时只需在这里追加一条，并保证前端 hexEffects.js 有对应效果实现。
 
-PRD: docs/prd/2026-11-23-info-quiz-hextech-buff-prd.md（6.4 节为定稿）
+现行牌库：docs/prd/2026-11-25-info-quiz-hex-card-library.md
+初版归档：docs/archive/prd/2026-11-23-info-quiz-hextech-buff-prd.md
 """
 
 RARITY_GOLD = 'gold'
@@ -64,6 +65,8 @@ EASY_MASTERY_MIN_QUESTIONS = 4
 ELITE_BOUNTY_MIN_SCORE = 90
 SELF_IMPROVEMENT_DELTA = 10
 REDRAW_COUPON_DISCOUNT = 50
+# 「时间静止」累计可暂停的秒数，可分段使用，用完即失效。
+TIME_STOP_QUOTA = 120
 SWAP_CARDS = {'easy_shuffle', 'same_tier_swap', 'downgrade', 'easy_swap_gold'}
 
 # 预留：花费积分刷新一次海克斯。积分模块上线前该能力不可用。
@@ -210,8 +213,15 @@ HEX_CARDS = [
           '把一道题换成同难度的备用题', LAYER_RESHAPE, True),
     _card('downgrade', '降维挑战', RARITY_PURPLE,
           '把一道中题或难题换成易题，分值照旧', LAYER_RESHAPE, True),
+    # 重做专属：抽卡时要先算出「历史最好成绩 + 10」这个目标分，首答时本场没有已交卷成绩，
+    # self_improvement_target() 返回 None，available_cards() 会把它滤掉。
+    # 所以它只在开启「重做也抽」的场次、第二遍及以后出现；redo_only 供教师端标注。
     _card('self_improvement', '自我超越', RARITY_PURPLE,
-          '比本场历史最高原始分高至少 10 分，额外获得 200 积分', LAYER_SETTLE, True),
+          '重做专属：比本场历史最好成绩高至少 10 分，额外获得 200 积分',
+          LAYER_SETTLE, True, {'redo_only': True}),
+    _card('time_stop', '时间静止', RARITY_PURPLE,
+          '限时场可主动暂停倒计时，累计 2 分钟，可分段使用', LAYER_SETTLE, True,
+          {'quota': TIME_STOP_QUOTA}),
     _card('redraw_coupon', '换运券', RARITY_PURPLE,
           '完成交卷获得一张券，下次积分换卡立减 50', LAYER_SETTLE, True),
 
@@ -270,6 +280,32 @@ HEX_CARDS = [
     _card('buffering', '缓冲中', RARITY_GRAY,
           '每次切换题目转圈 5 秒，题号与翻页按钮同步锁定', LAYER_FRONTEND, True,
           {'cooldown': 5}),
+
+    # ── 灰色 · 2026-12-01 新增 7 张（显示不可信 3 / 阅读被打断 3 / 操作有摩擦 1）──
+    # 全部是纯前端表现层，不改真实时间、不改卷面、不改分数。
+    _card('time_illusion', '时间幻觉', RARITY_GRAY,
+          '倒计时偶尔跳几十秒，一秒多后自己跳回来', LAYER_FRONTEND, True,
+          {'interval_min': 15, 'interval_max': 25, 'jitter_min': 30, 'jitter_max': 90,
+           'hold_ms': 1200}),
+    _card('ink_blot', '墨点遮字', RARITY_GRAY,
+          '题干上冒出一团墨迹挡住几个字，5 秒后淡去', LAYER_FRONTEND, True,
+          {'interval_min': 10, 'interval_max': 16, 'hold_ms': 5000,
+           'max_width_ratio': 0.25}),
+    _card('option_echo', '选项残影', RARITY_GRAY,
+          '翻到下一题时，上一题的选项文字残留 3 秒', LAYER_FRONTEND, True,
+          {'hold_ms': 3000}),
+    _card('hold_unlock', '长按解锁', RARITY_GRAY,
+          '选项要按住 3 秒才生效，轻点一下不算', LAYER_FRONTEND, True,
+          {'hold_ms': 3000}),
+    _card('number_fog', '题号迷雾', RARITY_GRAY,
+          '题号显示 0–99 的随机数，每 10 秒换一批', LAYER_FRONTEND, True,
+          {'interval': 10, 'min': 0, 'max': 99}),
+    _card('progress_fog', '进度迷雾', RARITY_GRAY,
+          '进度条不再反映真实进度，会自己前进或倒退', LAYER_FRONTEND, True,
+          {'interval': 4, 'step_min': 10, 'step_max': 25}),
+    _card('text_shed', '字迹脱落', RARITY_GRAY,
+          '每道题 5 秒后一个选项的文字逐字脱落，10 秒后再长回来', LAYER_FRONTEND, True,
+          {'delay_ms': 5000, 'hidden_ms': 10000, 'fade_ms': 1200}),
 ]
 
 HEX_CARDS_BY_ID = {card['id']: card for card in HEX_CARDS}

@@ -27,6 +27,7 @@ from .hex_cards import (
     PURPLE_POINTS,
     REDRAW_COUPON_DISCOUNT,
     SWAP_CARDS,
+    TIME_STOP_QUOTA,
     card_payload,
     drawable_cards,
     gold_tier_weights,
@@ -127,7 +128,9 @@ def available_cards(attempt, *, refresh=False):
     easy_count = sum(item.get('difficulty') == 'easy' for item in items)
     has_challenge = any(item.get('difficulty') in ('medium', 'hard') for item in items)
     if not attempt.deadline_at:
+        # 不限时场没有倒计时可暂停，时间静止也一并排除。
         excluded.update(TIME_CARDS)
+        excluded.add('time_stop')
     if not any(item.get('difficulty') == 'hard' for item in items):
         excluded.add('hard_hunter')
     if len(items) < 2 or not has_challenge:
@@ -250,6 +253,15 @@ def draw_card(attempt, *, refresh=False):
         # 用 random() 而不是 randint，便于测试里替换随机源。
         attempt.hex_effects['params']['lucky_number'] = 1 + int(_rng().random() * 99)
 
+    if card['id'] == 'time_stop':
+        # 时间静止：抽到时不改 deadline，由学生自己按需暂停；
+        # 恢复（或交卷）时按实际暂停时长补时，累计不超过额度。
+        attempt.hex_effects['time_stop'] = {
+            'quota': int(card['params'].get('quota', TIME_STOP_QUOTA)),
+            'used': 0,
+            'paused_at': None,
+        }
+
     if card['id'] == 'question_sea':
         # 题海无边：抽到即加题，追加的题只吃「答对 +4」，不占卷面分。
         from .hex_swaps import extend_for_question_sea
@@ -370,6 +382,26 @@ def hex_state(attempt):
             'limit': int(params['session_limit']),
             'interval': int(params['interval']),
         }}
+    time_stop = {}
+    if attempt.hex_card == 'time_stop':
+        state = effects.get('time_stop') or {}
+        quota = int(state.get('quota') or TIME_STOP_QUOTA)
+        used = int(state.get('used') or 0)
+        paused_at = state.get('paused_at')
+        paused_seconds = 0
+        if paused_at:
+            started = parse_datetime(paused_at)
+            if started:
+                paused_seconds = max(
+                    0, min(int((timezone.now() - started).total_seconds()), max(0, quota - used)),
+                )
+        time_stop = {'time_stop': {
+            'quota': quota,
+            'used': used,
+            'remaining': max(0, quota - used),
+            'paused': bool(paused_at),
+            'paused_seconds': paused_seconds,
+        }}
     return {
         'enabled': enabled,
         'first_attempt': first_attempt,
@@ -383,6 +415,7 @@ def hex_state(attempt):
         'effects': effects,
         **swap,
         **shuffle,
+        **time_stop,
         **({'bet_candidates': [
             item['item_id'] for item in (attempt.snapshot_json or {}).get('questions', [])
             if item.get('difficulty') in ('medium', 'hard')

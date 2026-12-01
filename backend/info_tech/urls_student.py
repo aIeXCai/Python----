@@ -5,6 +5,7 @@ from .views_student import (
     QuizAttemptView, QuizAttemptAnswersView, QuizAttemptSubmitView,
     LegacyQuizSubmitView, QuizResultView,
     HexDrawView, HexStateView, HexSkipView, HexActionView, HexOptInView, HexShuffleView,
+    HexTimeStopView,
 )
 
 urlpatterns = [
@@ -19,6 +20,7 @@ urlpatterns = [
     path('quizzes/<int:pk>/hex/skip/', HexSkipView.as_view(), name='info-quiz-hex-skip'),
     path('quizzes/<int:pk>/hex/use/', HexActionView.as_view(), name='info-quiz-hex-use'),
     path('quizzes/<int:pk>/hex/shuffle/', HexShuffleView.as_view(), name='info-quiz-hex-shuffle'),
+    path('quizzes/<int:pk>/hex/time-stop/', HexTimeStopView.as_view(), name='info-quiz-hex-time-stop'),
     path('quizzes/<int:pk>/submit/', LegacyQuizSubmitView.as_view(), name='info-quiz-submit-legacy'),
     path('quizzes/<int:pk>/result/', QuizResultView.as_view(), name='info-quiz-result'),
 ]

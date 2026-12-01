@@ -902,3 +902,11 @@ class QuizHexShuffleSerializer(serializers.Serializer):
 
     attempt_id = serializers.IntegerField(min_value=1)
     position = serializers.IntegerField(min_value=1)
+
+
+class QuizHexTimeStopSerializer(serializers.Serializer):
+    """「时间静止」：暂停或继续倒计时。"""
+
+    attempt_id = serializers.IntegerField(min_value=1)
+    revision = serializers.IntegerField(min_value=0)
+    action = serializers.ChoiceField(choices=('pause', 'resume'))

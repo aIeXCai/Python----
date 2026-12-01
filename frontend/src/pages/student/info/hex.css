@@ -1238,3 +1238,169 @@ body:has(.hex-overlay[open]) { overflow: hidden; }
   .hex-gold-seal { animation: none; }
   .hex-toast { animation: none; }
 }
+
+/* 「时间静止」：右上角暂停按钮与暂停中的提示条 */
+.hex-time-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid #11998e;
+  background: #e8f8f5;
+  color: #0f6e56;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hex-time-stop:hover:not(:disabled) { background: #d3f2ea; }
+.hex-time-stop:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.hex-time-stop.is-paused {
+  background: #fdf1dc;
+  border-color: #ba7517;
+  color: #8a5c0d;
+}
+
+.hex-time-stop-quota {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.hex-quiz-info-paused { color: #8a5c0d; }
+
+/* 昼夜交替：整屏夜色遮罩。
+   原先只在 <main> 上挂 brightness(0.45)，导航栏与页面背景在 main 之外，
+   学生看到的就是「只有答题区变黑」，所以改成覆盖整个视口的遮罩。 */
+.hex-night-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  pointer-events: none;
+  background: rgba(8, 12, 24, 0.58);
+  animation: hex-night-in 600ms ease both;
+}
+
+@keyframes hex-night-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hex-night-veil { animation: none; }
+}
+
+/* 「基础洗牌」的选题引导：这张卡的入口藏在每题底部的操作区，
+   学生抽完卡直接开始答题就再也找不到（一答题即失效），所以顶部要给一条醒目提示。 */
+.hex-quiz-info-warn {
+  padding: 10px 14px;
+  border: 1px solid #f0c36d;
+  border-radius: 10px;
+  background: #fff8e1;
+  color: #7a5a00;
+  line-height: 1.6;
+}
+
+/* ── 2026-12-01 新增 7 张灰卡 ─────────────────────────────────────────────── */
+
+/* 墨点遮字：一团不规则的墨迹，5 秒内自己淡掉。
+   位置与宽度由 pickInkSpot() 算出（宽度 ≤ 题干 25%），只挡不删。 */
+.hex-ink {
+  position: absolute;
+  height: 1.9em;
+  transform: translateY(-50%) rotate(-4deg);
+  border-radius: 46% 54% 58% 42% / 60% 44% 56% 40%;
+  background: radial-gradient(circle at 45% 40%, #141414 0%, #2b2b2b 62%, rgba(34, 34, 34, 0.94) 100%);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+  z-index: 2;
+  animation-name: hex-ink-life;
+  animation-timing-function: ease;
+  animation-fill-mode: both;
+}
+
+@keyframes hex-ink-life {
+  0% { opacity: 0; }
+  5% { opacity: 0.94; }
+  82% { opacity: 0.94; }
+  100% { opacity: 0; }
+}
+
+/* 选项残影：上一页的选项文字压在新选项上 3 秒，纯文字、不可点。 */
+.hex-echo-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 3;
+  animation: hex-echo-life var(--hex-echo-hold, 3000ms) linear both;
+}
+
+.hex-echo-row {
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  color: #6b7280;
+  background: rgba(255, 255, 255, 0.7);
+  filter: blur(0.35px);
+  line-height: 1.6;
+}
+
+@keyframes hex-echo-life {
+  0% { opacity: 0.8; }
+  65% { opacity: 0.6; }
+  100% { opacity: 0; }
+}
+
+/* 长按解锁：按住时底部一条进度条走满 3 秒，松手即中断。 */
+.hex-hold-ring {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 5px;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #11998e, #38ef7d);
+  transform-origin: left center;
+  animation-name: hex-hold-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+@keyframes hex-hold-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.hex-hold-tip {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #8a8f98;
+}
+
+/* 字迹脱落：逐字过渡，隐身时轻微下坠并虚化。 */
+.hex-option-text {
+  white-space: pre-wrap;
+}
+
+.hex-shed-char {
+  display: inline-block;
+  white-space: pre;
+  transition-property: opacity, transform, filter;
+  transition-duration: 220ms;
+  transition-timing-function: ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hex-ink,
+  .hex-echo-layer {
+    animation: none;
+  }
+  .hex-ink { opacity: 0.94; }
+  .hex-echo-layer { opacity: 0.6; }
+  .hex-shed-char { transition-duration: 80ms; }
+}

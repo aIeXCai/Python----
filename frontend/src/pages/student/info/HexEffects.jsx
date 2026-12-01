@@ -1,5 +1,15 @@
 import { useEffect, useRef } from 'react'
-import { FONT_POOL, NEON_THEMES } from './hexEffects.js'
+import {
+  FONT_POOL,
+  NEON_THEMES,
+  driftProgress,
+  fakeQuestionNumbers,
+  pickInkSpot,
+  pickShedTarget,
+} from './hexEffects.js'
+
+/** [min, max] 之间的整数，用于「每 15–25 秒抖一次」这类随机节奏。 */
+const randBetween = (min, max) => min + Math.floor(Math.random() * Math.max(1, max - min + 1))
 
 /**
  * 时间驱动的海克斯效果。
@@ -12,12 +22,22 @@ export default function HexEffects({ card, ctx }) {
     questions = [],
     answersRef,
     currentIdx = 0,
+    pageItems = [],
+    pageCount = 0,
     patchFx,
     setBlocked,
   } = ctx
   const lastSlowRef = useRef(0)
   const brightnessRef = useRef(100)
   const neonRef = useRef(-1)
+  const progressRef = useRef(30)
+  const shedDoneRef = useRef(new Set())
+  const echoPrevRef = useRef(null)
+  // pageItems 每次渲染都是新数组（buildPages 在渲染里跑），
+  // 直接放进依赖会让效果被无限重置，所以只跟 currentIdx 走，内容从 ref 读。
+  // ref 在 effect 里同步（渲染期间写 ref 会触发 react-hooks 规则）。
+  const pageItemsRef = useRef(pageItems)
+  useEffect(() => { pageItemsRef.current = pageItems })
 
   const cardId = card?.id || ''
   const params = card?.params || {}
@@ -116,6 +136,125 @@ export default function HexEffects({ card, ctx }) {
       })
     }
   }, [cardId, reducedMotion, params.interval, params.step, params.floor, params.min_px, params.max_px])
+
+  // ── 时间幻觉：只抖显示值，真实 deadline 一秒不动 ──────────────────────────
+  useEffect(() => {
+    if (cardId !== 'time_illusion') return undefined
+    let alive = true
+    const timers = []
+    const schedule = () => {
+      const wait = randBetween(params.interval_min ?? 15, params.interval_max ?? 25) * 1000
+      timers.push(window.setTimeout(() => {
+        if (!alive) return
+        const magnitude = randBetween(params.jitter_min ?? 30, params.jitter_max ?? 90)
+        patchFx({ timeGhost: (randBetween(0, 1) === 0 ? -1 : 1) * magnitude })
+        timers.push(window.setTimeout(() => {
+          if (alive) patchFx({ timeGhost: 0 })
+        }, params.hold_ms ?? 1200))
+        schedule()
+      }, wait))
+    }
+    schedule()
+    return () => {
+      alive = false
+      timers.forEach(timer => window.clearTimeout(timer))
+    }
+  }, [
+    cardId, patchFx, params.interval_min, params.interval_max,
+    params.jitter_min, params.jitter_max, params.hold_ms,
+  ])
+
+  // ── 墨点遮字：每隔一阵在题干上糊一团，5 秒后淡去 ──────────────────────────
+  useEffect(() => {
+    if (cardId !== 'ink_blot') return undefined
+    let alive = true
+    const timers = []
+    const cycle = (firstDelay) => {
+      const wait = firstDelay ?? randBetween(params.interval_min ?? 10, params.interval_max ?? 16) * 1000
+      timers.push(window.setTimeout(() => {
+        if (!alive) return
+        patchFx({ ink: pickInkSpot(Math.random, params.max_width_ratio ?? 0.25) })
+        timers.push(window.setTimeout(() => {
+          if (alive) patchFx({ ink: null })
+        }, params.hold_ms ?? 5000))
+        cycle()
+      }, wait))
+    }
+    // 首团提前到 4 秒，免得抽到卡的学生先答一分钟才看见效果
+    cycle(params.first_delay_ms ?? 4000)
+    return () => {
+      alive = false
+      timers.forEach(timer => window.clearTimeout(timer))
+    }
+  }, [
+    cardId, patchFx, params.interval_min, params.interval_max,
+    params.hold_ms, params.max_width_ratio, params.first_delay_ms,
+  ])
+
+  // ── 题号迷雾：0–99 的随机数，每 10 秒整体换一批 ────────────────────────────
+  useEffect(() => {
+    if (cardId !== 'number_fog') return undefined
+    const count = Math.max(1, pageCount || 1)
+    const refresh = () => patchFx({
+      fogNumbers: fakeQuestionNumbers(count, Math.random, params.min ?? 0, params.max ?? 99),
+    })
+    refresh()
+    const timer = window.setInterval(refresh, (params.interval ?? 10) * 1000)
+    return () => window.clearInterval(timer)
+  }, [cardId, pageCount, patchFx, params.interval, params.min, params.max])
+
+  // ── 进度迷雾：进度条自己前进或倒退，与真实作答无关 ─────────────────────────
+  useEffect(() => {
+    if (cardId !== 'progress_fog') return undefined
+    progressRef.current = 30
+    patchFx({ fakeProgress: 30 })
+    const timer = window.setInterval(() => {
+      progressRef.current = driftProgress(
+        progressRef.current, Math.random, params.step_min ?? 10, params.step_max ?? 25,
+      )
+      patchFx({ fakeProgress: progressRef.current })
+    }, (params.interval ?? 4) * 1000)
+    return () => window.clearInterval(timer)
+  }, [cardId, patchFx, params.interval, params.step_min, params.step_max])
+
+  // ── 选项残影：翻页后把上一页的选项文字压在新选项上 3 秒 ─────────────────────
+  useEffect(() => {
+    if (cardId !== 'option_echo') return undefined
+    const snapshot = pageItemsRef.current.map(item => ({
+      itemId: item.id,
+      texts: Object.entries(item.options || {}).map(([letter, text]) => ({ letter, text })),
+    }))
+    const prev = echoPrevRef.current
+    echoPrevRef.current = snapshot
+    if (!prev) return undefined
+    const rows = prev.filter(row => row.texts.length)
+    if (!rows.length) return undefined
+    patchFx({ echo: { rows } })
+    const timer = window.setTimeout(() => patchFx({ echo: null }), params.hold_ms ?? 3000)
+    return () => window.clearTimeout(timer)
+  }, [cardId, currentIdx, patchFx, params.hold_ms])
+
+  // ── 字迹脱落：每题停 8 秒后掉一个选项的文字，10 秒后再长回来 ─────────────────
+  useEffect(() => {
+    if (cardId !== 'text_shed') return undefined
+    const page = pageItemsRef.current || []
+    const key = page.map(item => item.id).join(',')
+    if (!key || shedDoneRef.current.has(key)) return undefined
+    const fadeMs = params.fade_ms ?? 1200
+    const timers = []
+    timers.push(window.setTimeout(() => {
+      const target = pickShedTarget(pageItemsRef.current || [], Math.random)
+      if (!target) return
+      // 真正触发过才记账：中途翻页走掉的题目下次进来还能再掉
+      shedDoneRef.current.add(key)
+      patchFx({ shed: { ...target, hidden: true } })
+      timers.push(window.setTimeout(() => {
+        patchFx({ shed: { ...target, hidden: false } })
+        timers.push(window.setTimeout(() => patchFx({ shed: null }), fadeMs))
+      }, params.hidden_ms ?? 10000))
+    }, params.delay_ms ?? 8000))
+    return () => timers.forEach(timer => window.clearTimeout(timer))
+  }, [cardId, currentIdx, patchFx, params.delay_ms, params.hidden_ms, params.fade_ms])
 
   // ── 字体轮盘：每题换字体 ──────────────────────────────────────────────────
   useEffect(() => {

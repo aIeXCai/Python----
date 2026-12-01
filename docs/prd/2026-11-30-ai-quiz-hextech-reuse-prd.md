@@ -18,7 +18,7 @@
 
 推荐路径：**在 `ai_courses` 内写一套精简实现**（不抽公共 app）。理由见第九章。
 
-卡池从 69 张裁到 **65 张**：剔除 4 张（技术上不成立）、改造 16 张（口径要换算）、49 张直接可用。
+卡池从 70 张裁到 **66 张**：剔除 4 张（技术上不成立）、改造 16 张（口径要换算）、50 张直接可用。
 
 ---
 
@@ -117,16 +117,16 @@ total_score  = choice_score + programming_score
 | 小字诅咒 `tiny_font` | 未作答题缩到 12px | 只作用于选择题题面 |
 | 大字诅咒 `huge_font` | 未作答题放大到 48px | 只作用于选择题题面，并加 `overflow: hidden` 防溢出 |
 
-### 5.3 直接可用 49 张
+### 5.3 直接可用 50 张
 
 | 档位 | 数量 | 卡 id |
 |---|---:|---|
 | 彩色 | 3 | `prism_jackpot` `prism_fivefold` `prism_class_joy` |
 | 金色 | 13 | `mid_hard_bounty` `redraw_gift` `hourglass` `single_mine` `spot_check` `easy_swap_gold` `double_points` + 鸡肋 6 张（`gut_feeling` `gold_numbers` `lucky_number` `confetti` `gold_seal` `energy_bar`） |
-| 紫色 | 16 | `lamp` `double_choice` `omniscient` `red_alert` `double_insurance` `core_bet` `hard_hunter` `partial_refund` `violet_gift` `easy_mastery` `time_expansion` `last_stand` `easy_shuffle` `same_tier_swap` `downgrade` `self_improvement` |
+| 紫色 | 17 | `lamp` `double_choice` `omniscient` `red_alert` `double_insurance` `core_bet` `hard_hunter` `partial_refund` `violet_gift` `easy_mastery` `time_expansion` `last_stand` `easy_shuffle` `same_tier_swap` `downgrade` `self_improvement` `time_stop` |
 | 灰色 | 17 | `freeze` `scratchpad` `mark_doubt` `blackout` `drift` `three_submit` `soup` `slow_start` `mirror` `slip` `reverse_luck` `delayed_result` `low_battery` `gyro` `day_night` `font_roulette` `buffering` |
 
-**注意 `self_improvement`（自我超越）**：它依赖「同场历史最高分」。AI 课已有 `attempt_no` 重做机制，只需查同场历史最高 `total_score` 即可，不像信息科技那样必须依赖「重做也抽」开关才能生效。
+**注意 `self_improvement`（自我超越）**：它依赖「同场历史最高分」。AI 课已有 `attempt_no` 重做机制，只需查同场历史最高 `total_score` 即可，不像信息科技那样必须依赖「重做也抽」开关才能生效。2026-12-01 已把它定位为「重做专属卡」（`params.redo_only=True`），AI 课这种天然带重做的场次正好是它的主场。
 
 **注意 `buffering`（缓冲中）**：每次切题转圈 5 秒，切到编程题时也会触发 5 秒等待。建议保留但对编程题豁免。
 
@@ -270,7 +270,7 @@ hex_effects = models.JSONField('海克斯生效参数', default=dict, blank=True
 | 阶段 | 内容 | 产出 | 预估 |
 |---|---|---|---|
 | **P0** | 数据模型 + 抽卡/结算后端 + 只对选择题生效 + 教师端开关 + 10 张核心卡 | 能抽、能算分、能发积分 | 1 天 |
-| **P1** | 补齐 49 张直接可用卡 + 16 张改造卡 + 交互卡 + 视觉卡 | 完整卡池 | 1 天 |
+| **P1** | 补齐 50 张直接可用卡 + 16 张改造卡 + 交互卡 + 视觉卡 | 完整卡池 | 1 天 |
 | **P2** | 统计隔离：作答打标 + 教师端报表加「是否注入」维度 | 数据可比性可查 | 0.5 天 |
 
 P0 建议只放这 10 张：`violet_gift` `mid_hard_bounty` `hourglass` `lamp` `double_choice` `freeze` `blackout` `mirror` `soup` `energy_bar`。覆盖积分、时间、交互、视觉四类，能验证全部链路。

@@ -383,4 +383,155 @@ describe('QuizPage 灰色干扰卡', () => {
     expect(screen.getByText('第一题')).toBeInTheDocument()
     expect(screen.queryByText(/被换成了一道新题/)).not.toBeInTheDocument()
   })
+
+  // ── 2026-12-01 新增 7 张灰卡 ────────────────────────────────────────────
+
+  it('长按解锁：轻点不选中，按住满时长才生效', async () => {
+    mockStart.mockResolvedValue(grayAttempt('hold_unlock', { hold_ms: 80 }))
+    render(<QuizPage />)
+    const option = await screen.findByRole('button', { name: /A.*选项A1/ })
+
+    fireEvent.click(option, { detail: 1 })
+    expect(option).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.pointerDown(option)
+    expect(option.querySelector('.hex-hold-ring')).toBeTruthy()
+    await waitFor(() => expect(option).toHaveAttribute('aria-pressed', 'true'), { timeout: 2000 })
+  })
+
+  it('题号迷雾：题号栏显示 0–99 假数字，仍按真实题号跳转', async () => {
+    mockStart.mockResolvedValue({
+      ...grayAttempt('number_fog', { interval: 10 }),
+      questions: [
+        { item_id: 'item-1', position: 1, text: '第一题', options: { A: '选项A1', B: '选项B1' } },
+        { item_id: 'item-2', position: 2, text: '第二题', options: { A: '选项A2', B: '选项B2' } },
+      ],
+    })
+    render(<QuizPage />)
+    const first = await screen.findByRole('button', { name: '第 1 题' })
+    const shown = Number(first.textContent.trim())
+    expect(Number.isInteger(shown)).toBe(true)
+    expect(shown).toBeGreaterThanOrEqual(0)
+    expect(shown).toBeLessThanOrEqual(99)
+    expect(first.getAttribute('title')).toContain('第 1 题')
+
+    fireEvent.click(screen.getByRole('button', { name: '第 2 题' }))
+    expect(await screen.findByText('第二题')).toBeInTheDocument()
+  })
+
+  it('进度迷雾：进度条走假进度，不按翻到第几页算', async () => {
+    mockStart.mockResolvedValue({
+      ...grayAttempt('progress_fog', { interval: 60 }),
+      questions: [
+        { item_id: 'item-1', position: 1, text: '第一题', options: { A: '选项A1', B: '选项B1' } },
+        { item_id: 'item-2', position: 2, text: '第二题', options: { A: '选项A2', B: '选项B2' } },
+      ],
+    })
+    const { container } = render(<QuizPage />)
+    await screen.findByText('可信小测')
+    const fill = container.querySelector('.hex-progress-fill')
+    expect(fill).toBeTruthy()
+    // 真实进度在第 1/2 页是 50%，假进度从 30% 起
+    expect(fill.style.width).toBe('30%')
+  })
+
+  it('进度迷雾：题号栏、页数、已答数、Q几、共几题全部藏掉', async () => {
+    mockStart.mockResolvedValue({
+      ...grayAttempt('progress_fog', { interval: 60 }),
+      questions: [
+        { item_id: 'item-1', position: 1, text: '第一题', options: { A: '选项A1', B: '选项B1' } },
+        { item_id: 'item-2', position: 2, text: '第二题', options: { A: '选项A2', B: '选项B2' } },
+      ],
+    })
+    const { container } = render(<QuizPage />)
+    await screen.findByText('可信小测')
+
+    // 页数 / 已答数
+    expect(screen.queryByText(/第 1 \/ 2 页/)).toBeNull()
+    expect(screen.queryByText(/已答/)).toBeNull()
+    // 标题下的「共 N 题」
+    expect(screen.queryByText(/2 题 ·/)).toBeNull()
+    // 题前 Q 几
+    expect(container.textContent).not.toMatch(/Q1\./)
+    // 题号栏整条不渲染（连「第 1 题」这种可点圆点也没有）
+    expect(screen.queryByRole('button', { name: /^第 \d+ 题$/ })).toBeNull()
+    // 但导航还在
+    expect(screen.getByRole('button', { name: /下一题/ })).toBeTruthy()
+  })
+
+  it('手滑：每道题各躲 3 次，翻页后回满', async () => {
+    mockStart.mockResolvedValue({
+      ...grayAttempt('slip', { dodges: 3 }),
+      questions: [
+        { item_id: 'item-1', position: 1, text: '第一题', options: { A: '选项A1', B: '选项B1' } },
+        { item_id: 'item-2', position: 2, text: '第二题', options: { A: '选项A2', B: '选项B2' } },
+      ],
+    })
+    render(<QuizPage />)
+    await screen.findByText('可信小测')
+
+    // 第 1 题：躲满 3 次后第 4 次能选中
+    const first = screen.getByRole('button', { name: /A.*选项A1/ })
+    for (let index = 0; index < 3; index += 1) {
+      fireEvent.pointerDown(first)
+      fireEvent.click(first)
+      expect(first).toHaveAttribute('aria-pressed', 'false')
+      await act(async () => {
+        await new Promise(resolve => { setTimeout(resolve, 520) })
+      })
+    }
+    fireEvent.pointerDown(first)
+    fireEvent.click(first)
+    expect(first).toHaveAttribute('aria-pressed', 'true')
+
+    // 翻到第 2 题，次数应已回满，前 3 次仍然躲开
+    fireEvent.click(screen.getByRole('button', { name: /下一题/ }))
+    const second = await screen.findByRole('button', { name: /A.*选项A2/ })
+    for (let index = 0; index < 3; index += 1) {
+      fireEvent.pointerDown(second)
+      fireEvent.click(second)
+      expect(second).toHaveAttribute('aria-pressed', 'false')
+      await act(async () => {
+        await new Promise(resolve => { setTimeout(resolve, 520) })
+      })
+    }
+    fireEvent.pointerDown(second)
+    fireEvent.click(second)
+    expect(second).toHaveAttribute('aria-pressed', 'true')
+  }, 20000)
+
+  it('墨点遮字：到点在题干上盖一团墨，随后自己消失', async () => {
+    mockStart.mockResolvedValue(grayAttempt('ink_blot', { first_delay_ms: 40, hold_ms: 150 }))
+    const { container } = render(<QuizPage />)
+    await screen.findByText('可信小测')
+
+    await waitFor(() => expect(container.querySelector('.hex-ink')).toBeTruthy(), { timeout: 2000 })
+    await waitFor(() => expect(container.querySelector('.hex-ink')).toBeNull(), { timeout: 3000 })
+  })
+
+  it('字迹脱落：一个选项被逐字拆开、隐身，再长回来', async () => {
+    mockStart.mockResolvedValue(grayAttempt('text_shed', {
+      delay_ms: 40, hidden_ms: 200, fade_ms: 40,
+    }))
+    const { container } = render(<QuizPage />)
+    await screen.findByText('可信小测')
+
+    await waitFor(
+      () => expect(container.querySelectorAll('.hex-shed-char').length).toBeGreaterThan(0),
+      { timeout: 2000 },
+    )
+    await waitFor(() => {
+      const chars = [...container.querySelectorAll('.hex-shed-char')]
+      expect(chars.some(char => char.style.opacity === '0')).toBe(true)
+    }, { timeout: 2000 })
+
+    await waitFor(() => {
+      const chars = [...container.querySelectorAll('.hex-shed-char')]
+      expect(chars.every(char => char.style.opacity !== '0')).toBe(true)
+    }, { timeout: 3000 })
+    await waitFor(
+      () => expect(container.querySelectorAll('.hex-shed-char').length).toBe(0),
+      { timeout: 3000 },
+    )
+  })
 })

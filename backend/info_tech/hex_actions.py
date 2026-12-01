@@ -1,9 +1,12 @@
 """学生主动使用的紫卡。只返回该卡允许揭示的信息。"""
 
+from datetime import timedelta
+
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
-from .hex_cards import SWAP_CARDS
+from .hex_cards import SWAP_CARDS, TIME_STOP_QUOTA
 from .hex_services import HexError, _rng
 from .hex_swaps import swap_questions
 from .models import HexEvent, QuizSession, QuizSubmission
@@ -104,4 +107,68 @@ def use_interactive_hex(user, session_id, attempt_id, revision, item_ids):
         HexEvent.objects.create(
             attempt=attempt, card=card, action=HexEvent.ACTION_USE, payload={'item_ids': item_ids},
         )
+        return attempt
+
+
+def toggle_time_stop(user, session_id, attempt_id, revision, action):
+    """「时间静止」：暂停 / 继续倒计时。
+
+    pause 只记 paused_at、不动 deadline；resume 时把实际暂停时长补进 deadline，
+    并从额度里扣掉。暂停期间靠 quiz_services.time_stop_bonus_seconds 顺延超时判定，
+    所以即使学生暂停后关掉页面，回来也不会被算超时（额度用完才恢复走表）。
+    """
+    ensure_student(user)
+    with transaction.atomic():
+        session = QuizSession.objects.select_for_update().filter(pk=session_id).first()
+        attempt = QuizSubmission.objects.select_for_update().filter(
+            pk=attempt_id, session_id=session_id, user=user, current_marker=True,
+        ).first()
+        if not attempt:
+            raise HexError('attempt_not_found', '本次作答不存在', 404)
+        if (
+            not session
+            or session.status != QuizSession.STATUS_OPEN
+            or attempt.status != QuizSubmission.STATUS_IN_PROGRESS
+        ):
+            raise HexError('attempt_not_active', '本次作答已结束', 409)
+        if attempt.hex_card != 'time_stop':
+            raise HexError('hex_card_mismatch', '当前海克斯不能暂停时间', 409)
+        if attempt.answer_revision != revision:
+            raise HexError('attempt_revision_conflict', '作答版本已变化，请重新加载', 409)
+
+        now = timezone.now()
+        effects = dict(attempt.hex_effects or {})
+        state = dict(effects.get('time_stop') or {})
+        quota = int(state.get('quota') or TIME_STOP_QUOTA)
+        used = int(state.get('used') or 0)
+        paused_at = state.get('paused_at')
+        update_fields = ['hex_effects', 'updated_at']
+
+        if action == 'pause':
+            if paused_at:
+                return attempt  # 幂等：已经在暂停
+            if quota - used <= 0:
+                raise HexError('hex_quota_used', '暂停额度已用完', 409)
+            if attempt.deadline_at and now >= attempt.deadline_at:
+                raise HexError('attempt_deadline_reached', '作答时间已结束', 410)
+            state = {'quota': quota, 'used': used, 'paused_at': now.isoformat()}
+        else:
+            if not paused_at:
+                return attempt  # 幂等：本来就没暂停
+            started = parse_datetime(paused_at)
+            delta = 0
+            if started:
+                delta = max(0, min(int((now - started).total_seconds()), quota - used))
+            if attempt.deadline_at and delta:
+                attempt.deadline_at = attempt.deadline_at + timedelta(seconds=delta)
+                update_fields.append('deadline_at')
+            state = {'quota': quota, 'used': used + delta, 'paused_at': None}
+            HexEvent.objects.create(
+                attempt=attempt, card='time_stop', action=HexEvent.ACTION_USE,
+                payload={'seconds': delta, 'used': state['used']},
+            )
+
+        effects['time_stop'] = state
+        attempt.hex_effects = effects
+        attempt.save(update_fields=update_fields)
         return attempt

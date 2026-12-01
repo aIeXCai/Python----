@@ -154,6 +154,19 @@ export async function useInfoQuizHex(sessionId, payload) {
   return parseJsonResponse(res)
 }
 
+/**
+ * 「时间静止」暂停 / 继续倒计时。
+ * POST /api/info/quizzes/:id/hex/time-stop/
+ */
+export async function toggleInfoQuizHexTimeStop(sessionId, payload) {
+  const res = await fetch(`${API_BASE}/info/quizzes/${sessionId}/hex/time-stop/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeadersObj() },
+    body: JSON.stringify(payload),
+  })
+  return parseJsonResponse(res)
+}
+
 // ─── 教师端：海克斯卡池 ──────────────────────────────────────────────────────
 
 /**

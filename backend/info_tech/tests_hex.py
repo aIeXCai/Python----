@@ -1689,3 +1689,224 @@ class GrayReshapeCardTests(HexQuizMixin, APITestCase):
         self.assertEqual(state['shuffle']['remaining'], 8)
         self.shuffle()
         self.assertEqual(self.hex_state()['shuffle']['remaining'], 7)
+
+
+class TimeStopCardTests(HexQuizMixin, APITestCase):
+    """紫色「时间静止」：主动暂停倒计时，累计 2 分钟，可分段使用。"""
+
+    def setUp(self):
+        self.attempt = setup_hex_quiz(self)
+        self.attempt.hex_opt_in = True
+        self.attempt.save(update_fields=['hex_opt_in'])
+
+    # ── 工具 ──────────────────────────────────────────────────────────────
+
+    def draw_time_stop(self):
+        self.only_allow('time_stop')
+        response = self.draw()
+        self.assertIn(response.status_code, (200, 201))
+        state = response.json()['hex']
+        self.assertEqual(state['card']['id'], 'time_stop')
+        self.attempt.refresh_from_db()
+        return state
+
+    def toggle(self, action):
+        self.attempt.refresh_from_db()
+        return self.client.post(
+            f'/api/info/quizzes/{self.session.pk}/hex/time-stop/',
+            {
+                'attempt_id': self.attempt.pk,
+                'revision': self.attempt.answer_revision,
+                'action': action,
+            },
+            format='json', **auth(self.student),
+        )
+
+    def state(self):
+        self.attempt.refresh_from_db()
+        return (self.attempt.hex_effects or {}).get('time_stop') or {}
+
+    def rewind_pause(self, seconds):
+        """把暂停起点往前拨，模拟已经暂停了 N 秒。"""
+        self.attempt.refresh_from_db()
+        effects = dict(self.attempt.hex_effects or {})
+        state = dict(effects.get('time_stop') or {})
+        state['paused_at'] = (timezone.now() - timedelta(seconds=seconds)).isoformat()
+        effects['time_stop'] = state
+        self.attempt.hex_effects = effects
+        self.attempt.save(update_fields=['hex_effects'])
+
+    # ── 用例 ──────────────────────────────────────────────────────────────
+
+    def test_draw_initializes_quota_without_touching_deadline(self):
+        before = self.attempt.deadline_at
+        state = self.draw_time_stop()
+        self.assertEqual(state['time_stop']['quota'], 120)
+        self.assertEqual(state['time_stop']['used'], 0)
+        self.assertEqual(state['time_stop']['remaining'], 120)
+        self.assertFalse(state['time_stop']['paused'])
+        # 抽到卡时不改截止时间，全靠学生自己按需暂停
+        self.assertEqual(self.attempt.deadline_at, before)
+
+    def test_pause_keeps_deadline_and_resume_adds_paused_seconds(self):
+        self.draw_time_stop()
+        deadline = self.attempt.deadline_at
+
+        response = self.toggle('pause')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(self.state()['paused_at'])
+        self.assertEqual(self.attempt.deadline_at, deadline)
+
+        self.rewind_pause(30)
+        response = self.toggle('resume')
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(self.state()['paused_at'])
+        added = (self.attempt.deadline_at - deadline).total_seconds()
+        self.assertGreaterEqual(added, 29)
+        # 上限留宽：CI 或并行跑测试时，rewind 与 resume 之间可能真实走上几秒
+        self.assertLessEqual(added, 45)
+        used = self.attempt.hex_effects['time_stop']['used']
+        self.assertGreaterEqual(used, 30)
+        self.assertLessEqual(used, 45)
+
+    def test_pause_twice_is_idempotent(self):
+        self.draw_time_stop()
+        self.toggle('pause')
+        first = self.state()['paused_at']
+        self.assertEqual(self.toggle('pause').status_code, 200)
+        self.assertEqual(self.state()['paused_at'], first)
+
+    def test_resume_without_pause_is_idempotent(self):
+        self.draw_time_stop()
+        deadline = self.attempt.deadline_at
+        self.assertEqual(self.toggle('resume').status_code, 200)
+        self.assertEqual(self.attempt.deadline_at, deadline)
+        self.assertEqual(self.attempt.hex_effects['time_stop']['used'], 0)
+
+    def test_resume_clamps_to_remaining_quota(self):
+        self.draw_time_stop()
+        deadline = self.attempt.deadline_at
+        self.toggle('pause')
+        self.rewind_pause(300)  # 停了 5 分钟，但额度只有 2 分钟
+        self.assertEqual(self.toggle('resume').status_code, 200)
+        self.attempt.refresh_from_db()
+        added = (self.attempt.deadline_at - deadline).total_seconds()
+        self.assertGreaterEqual(added, 119)
+        self.assertLessEqual(added, 121)
+        self.assertEqual(self.attempt.hex_effects['time_stop']['used'], 120)
+
+    def test_pause_rejected_when_quota_used_up(self):
+        self.draw_time_stop()
+        effects = dict(self.attempt.hex_effects)
+        effects['time_stop'] = {'quota': 120, 'used': 120, 'paused_at': None}
+        self.attempt.hex_effects = effects
+        self.attempt.save(update_fields=['hex_effects'])
+        response = self.toggle('pause')
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()['code'], 'hex_quota_used')
+
+    def test_paused_attempt_does_not_time_out(self):
+        """暂停期间即使原 deadline 已过，剩余时间也不归零、答案仍可保存。"""
+        self.draw_time_stop()
+        self.toggle('pause')
+        self.rewind_pause(30)
+        # 把截止时间推到过去，模拟原倒计时已经走完
+        self.attempt.refresh_from_db()
+        self.attempt.deadline_at = timezone.now() - timedelta(seconds=10)
+        self.attempt.save(update_fields=['deadline_at'])
+
+        payload = self.client.get(
+            f'/api/info/quizzes/{self.session.pk}/attempt/', **auth(self.student),
+        ).json()
+        self.assertGreater(payload['remaining_seconds'], 0)
+
+        # 学生端不下发正确答案，从快照里取
+        first = (self.attempt.snapshot_json or {})['questions'][0]
+        saved = self.client.put(
+            f'/api/info/quizzes/{self.session.pk}/attempt/answers/',
+            {
+                'attempt_id': self.attempt.pk,
+                'revision': payload['revision'],
+                'answers': {first['item_id']: first['correct_option']},
+            },
+            format='json', **auth(self.student),
+        )
+        self.assertEqual(saved.status_code, 200)
+
+    def test_time_stop_not_drawable_without_time_limit(self):
+        """不限时场没有倒计时可暂停，抽卡池里不该出现它。"""
+        self.session.time_limit = None
+        self.session.save(update_fields=['time_limit'])
+        self.attempt.refresh_from_db()
+        self.attempt.deadline_at = None
+        self.attempt.save(update_fields=['deadline_at'])
+        ids = [card['id'] for card in available_cards(self.attempt)]
+        self.assertNotIn('time_stop', ids)
+
+
+class NewGrayCardPoolTests(HexQuizMixin, APITestCase):
+    """2026-12-01 新增的 7 张灰卡：定义、参数与可抽性。
+
+    这 7 张全部是纯前端表现层（LAYER_FRONTEND），后端只负责把它们放进池子，
+    所以这里不测效果，只保证：定义存在、已实现、能抽到、参数与文档一致。
+    """
+
+    NEW_GRAY = {
+        'time_illusion', 'ink_blot', 'option_echo', 'hold_unlock',
+        'number_fog', 'progress_fog', 'text_shed',
+    }
+
+    def setUp(self):
+        self.attempt = setup_hex_quiz(self)
+        self.attempt.hex_opt_in = True
+        self.attempt.save(update_fields=['hex_opt_in'])
+
+    def test_gray_pool_has_thirty_cards(self):
+        from .hex_cards import HEX_CARDS_BY_RARITY
+
+        gray = HEX_CARDS_BY_RARITY['gray']
+        self.assertEqual(len(gray), 30)
+        self.assertEqual({card['id'] for card in gray} & self.NEW_GRAY, self.NEW_GRAY)
+
+    def test_all_new_gray_cards_are_implemented_and_drawable(self):
+        from .hex_cards import drawable_cards
+
+        from .hex_cards import LAYER_FRONTEND
+
+        drawable = {card['id'] for card in drawable_cards()}
+        for card_id in self.NEW_GRAY:
+            card = HEX_CARDS_BY_ID[card_id]
+            self.assertEqual(card['rarity'], 'gray', card_id)
+            self.assertEqual(card['layer'], LAYER_FRONTEND, card_id)
+            self.assertTrue(card['implemented'], card_id)
+            self.assertIn(card_id, drawable, card_id)
+
+    def test_params_match_the_final_spec(self):
+        """五处定稿调整：墨点 5 秒、残影 3 秒、长按 3 秒、题号 0–99 / 10 秒、字迹 8+10 秒。"""
+        self.assertEqual(HEX_CARDS_BY_ID['ink_blot']['params']['hold_ms'], 5000)
+        self.assertEqual(HEX_CARDS_BY_ID['option_echo']['params']['hold_ms'], 3000)
+        self.assertEqual(HEX_CARDS_BY_ID['hold_unlock']['params']['hold_ms'], 3000)
+
+        fog = HEX_CARDS_BY_ID['number_fog']['params']
+        self.assertEqual((fog['min'], fog['max'], fog['interval']), (0, 99, 10))
+
+        shed = HEX_CARDS_BY_ID['text_shed']['params']
+        self.assertEqual((shed['delay_ms'], shed['hidden_ms']), (5000, 10000))
+
+    def test_monitor_notice_card_is_gone(self):
+        """撤掉「监考提示」，不留一张同 id 的空卡。"""
+        self.assertNotIn('monitor_notice', HEX_CARDS_BY_ID)
+
+    def test_each_new_card_can_be_drawn(self):
+        """逐张只留一张可抽，确认抽卡链路不会因为新卡缺后置处理而报错。"""
+        for card_id in sorted(self.NEW_GRAY):
+            with self.subTest(card=card_id):
+                self.attempt.refresh_from_db()
+                self.attempt.hex_card = ''
+                self.attempt.hex_rarity = ''
+                self.attempt.hex_effects = {}
+                self.attempt.save(update_fields=['hex_card', 'hex_rarity', 'hex_effects'])
+                self.only_allow(card_id)
+                drawn = self.draw()
+                self.assertEqual(drawn.status_code, 201, drawn.json())
+                self.assertEqual(drawn.json()['hex']['card']['id'], card_id)

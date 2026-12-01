@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from .models import QuizSession, QuizSubmission
 from .quiz_snapshot import SnapshotBuildError, build_quiz_snapshot
@@ -45,22 +46,51 @@ def ensure_student_can_access(user, session):
         raise QuizServiceError('quiz_class_forbidden', '无权限访问该小测', 403)
 
 
-def _deadline_with_grace(attempt):
+def time_stop_bonus_seconds(attempt, now=None):
+    """「时间静止」暂停中时，可抵扣超时的秒数（不超过剩余额度）。
+
+    暂停期间 deadline 不动，靠这段 bonus 让「剩余时间」保持冻结、超时判定顺延，
+    这样学生暂停后即使关掉页面，回来也不会被算成超时（额度用完才恢复走表）。
+    """
+    state = (attempt.hex_effects or {}).get('time_stop') or {}
+    paused_at = state.get('paused_at')
+    if not paused_at:
+        return 0
+    quota_left = int(state.get('quota') or 0) - int(state.get('used') or 0)
+    if quota_left <= 0:
+        return 0
+    started = parse_datetime(paused_at)
+    if not started:
+        return 0
+    now = now or timezone.now()
+    return min(max(0, int((now - started).total_seconds())), quota_left)
+
+
+def _effective_deadline(attempt, now=None):
+    """计入「时间静止」暂停补偿后，真正生效的截止时刻。"""
     if not attempt.deadline_at:
         return None
-    return attempt.deadline_at + timedelta(seconds=GRACE_SECONDS)
+    return attempt.deadline_at + timedelta(seconds=time_stop_bonus_seconds(attempt, now))
+
+
+def _deadline_with_grace(attempt, now=None):
+    end = _effective_deadline(attempt, now)
+    if not end:
+        return None
+    return end + timedelta(seconds=GRACE_SECONDS)
 
 
 def _is_past_grace(attempt, now):
-    end = _deadline_with_grace(attempt)
+    end = _deadline_with_grace(attempt, now)
     return bool(end and now > end)
 
 
 def _remaining_seconds(attempt, now=None):
-    if not attempt.deadline_at:
+    end = _effective_deadline(attempt, now)
+    if not end:
         return None
     now = now or timezone.now()
-    return max(0, int((attempt.deadline_at - now).total_seconds()))
+    return max(0, int((end - now).total_seconds()))
 
 
 def _answer_error(position, message):
@@ -350,7 +380,8 @@ def save_answers(user, session_id, attempt_id, revision, answers, *, backup_answ
         now = timezone.now()
         if attempt.status in SETTLED_STATUSES:
             raise QuizServiceError('attempt_completed', '本次小测已经完成', 409, result_available=True)
-        if attempt.deadline_at and now > attempt.deadline_at:
+        effective_deadline = _effective_deadline(attempt, now)
+        if effective_deadline and now > effective_deadline:
             if _is_past_grace(attempt, now):
                 _settle_locked(attempt, now=now, reason='timed_out')
             raise QuizServiceError(
