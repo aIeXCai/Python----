@@ -14,6 +14,8 @@ from users.permissions import IsStudent, IsTeacher
 from users.scopes import TeacherScopeError, require_teacher_grade, scope_students
 from users.views import no_store_response
 
+from typing_practice.summits import achievements_by_user
+
 from .models import ZERO, PointsAccount, PointsLedger, PointsReason
 from .services import (
     PointsError,
@@ -94,6 +96,8 @@ class MyPointsView(APIView):
             'typing_total': str(typing_total),
             'quiz_total': str(quiz_total),
             'title': title,
+            # 永久成就（如白省夏尔巴）：只读标记，不参与积分与称号计算
+            'achievements': achievements_by_user([user.pk]).get(user.pk, []),
             # 十阶天梯：点称号弹窗用，与本接口同一份积分快照，避免前端两次请求口径不一
             'ladder': ladder_payload(
                 balance, account.peak_balance if account else None,
@@ -140,6 +144,9 @@ class PointsLeaderboardView(APIView):
             for row in rows if (row['display_name'] or '').strip()
         )
 
+        # 一次查完本页所有人的成就，避免每行再发请求或逐行查库。
+        achievements = achievements_by_user([row['id'] for row in rows])
+
         entries = []
         previous = None
         me = None
@@ -168,6 +175,7 @@ class PointsLeaderboardView(APIView):
                     'color': tier['color'],
                     'path': path_payload(typing_points, quiz_points),
                 },
+                'achievements': achievements.get(row['id'], []),
             }
             entries.append(entry)
             if entry['self']:

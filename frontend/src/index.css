@@ -2475,3 +2475,130 @@ body {
   .points-ledger,
   .points-ledger-spin { animation: none; }
 }
+
+/* ─── 白省夏尔巴：金色登山者图标与成就说明 ─────────────────────────────── */
+/* 图标紧跟称号右侧，32px 点击区域装 25–29px 图形，窄屏可换行但保持相邻。 */
+.sherpa-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  margin-left: -5px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.sherpa-button img {
+  width: 29px;
+  height: 29px;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(170, 118, 26, 0.42));
+}
+
+.sherpa-button:hover { background: #f4e6b4; }
+.sherpa-button:active { transform: scale(0.94); }
+.sherpa-button:focus-visible { outline: 2px solid #9d6d23; outline-offset: 1px; }
+
+.sherpa-button--board { width: 28px; height: 26px; margin-left: -3px; border-radius: 7px; }
+.sherpa-button--board img { width: 25px; height: 25px; }
+
+.points-board-tier {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.sherpa-dialog {
+  /* 全局重置把 margin 归零了，原生 dialog 的居中依赖 margin:auto，这里补回来 */
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(390px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  padding: 0;
+  border: 1px solid #ddc48a;
+  border-radius: 18px;
+  background: #fffdf2;
+  color: #213f34;
+  text-align: center;
+  box-shadow: 0 18px 70px rgba(12, 48, 38, 0.43);
+}
+
+.sherpa-dialog::backdrop { background: rgba(13, 40, 30, 0.77); }
+
+.sherpa-dialog-top {
+  position: relative;
+  padding: 20px 18px 16px;
+  background: radial-gradient(ellipse at 50% 25%, #fffbdf, #f2dfaa);
+  border-radius: 17px 17px 0 0;
+}
+
+.sherpa-dialog-top img {
+  display: block;
+  width: 90px;
+  height: 90px;
+  margin: 0 auto 5px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 4px rgba(173, 114, 24, 0.35));
+}
+
+.sherpa-dialog-top p {
+  margin: 0 0 2px;
+  font-size: 0.72rem;
+  font-weight: 750;
+  color: #74501f;
+}
+
+.sherpa-dialog-top h2 {
+  margin: 0;
+  font-family: "Songti SC", SimSun, serif;
+  font-size: 1.7rem;
+  line-height: 1.2;
+  color: #213f34;
+}
+
+.sherpa-dialog-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+  color: #674817;
+  background: #fff8e1;
+  border: 1px solid #d6bf87;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.sherpa-dialog-close:focus-visible { outline: 2px solid #9d6d23; outline-offset: 2px; }
+
+.sherpa-dialog-body { padding: 15px 20px 20px; }
+
+.sherpa-dialog-body p { margin: 0 0 8px; font-size: 0.86rem; color: #435b50; }
+.sherpa-dialog-body p:first-child { font-weight: 700; color: #213f34; }
+
+.sherpa-dialog-ok {
+  margin-top: 6px;
+  padding: 7px 23px;
+  border: 1px solid #225944;
+  border-radius: 8px;
+  background: #225944;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sherpa-dialog-ok:focus-visible { outline: 2px solid #9d6d23; outline-offset: 2px; }

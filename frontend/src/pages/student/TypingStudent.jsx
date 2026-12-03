@@ -68,6 +68,10 @@ export default function TypingStudent() {
           case 'today-bests':
             send(await typingApi.todayBests(signal))
             break
+          case 'summits':
+            // 收藏只读本人，仍走同源桥与登录态；iframe 不能自己写「已获得」
+            send(await typingApi.summits(signal))
+            break
           case 'board':
             send(await typingApi.board(data.activity, data.language, signal))
             break

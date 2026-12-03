@@ -162,3 +162,66 @@ class TypingPointSubmission(models.Model):
     attempt = models.OneToOneField(TypingAttempt, on_delete=models.PROTECT, related_name='point_submission')
     score = models.DecimalField(max_digits=4, decimal_places=1)
     settled_at = models.DateTimeField()
+
+
+class TypingSummitCollection(models.Model):
+    """账号级雪山收藏：一座山对一名学生只记一条，重复登顶不增加数量。
+
+    peak_id 取 peaks.PEAKS 的稳定 ID（如 01-everest），与中英文、当天轮换、
+    前端显示都无关；峰名改了也不影响去重。
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='typing_summit_collections',
+    )
+    peak_id = models.CharField(max_length=40)
+    first_attempt = models.ForeignKey(
+        TypingAttempt, null=True, on_delete=models.SET_NULL, related_name='+',
+    )
+    first_summited_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = '雪山收藏'
+        verbose_name_plural = '雪山收藏'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'peak_id'], name='typing_summit_unique',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['user'], name='typing_summit_user_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.user_id}: {self.peak_id}'
+
+
+class TypingAchievement(models.Model):
+    """账号级永久成就：同一 key 一名学生只发一次，不随积分/班级/年级变化撤销。"""
+
+    SHERPA = 'baisheng_sherpa'
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='typing_achievements',
+    )
+    key = models.CharField(max_length=40)
+    awarded_at = models.DateTimeField()
+    source_attempt = models.ForeignKey(
+        TypingAttempt, null=True, on_delete=models.SET_NULL, related_name='+',
+    )
+
+    class Meta:
+        verbose_name = '打字成就'
+        verbose_name_plural = '打字成就'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'key'], name='typing_achievement_unique',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['user'], name='typing_award_user_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.user_id}: {self.key}'

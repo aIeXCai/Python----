@@ -5,6 +5,7 @@ export const typingApi = {
   teacherArticles: (pinyin, signal) => request('/typing/teacher/settings/articles/?' + new URLSearchParams({ pinyin }), { signal }),
   updateTeacherSettings: payload => request('/typing/teacher/settings/', { method: 'POST', body: JSON.stringify(payload) }),
   bests: signal => request('/typing/me/bests/', { signal, redirectOnUnauthorized: false }),
+  summits: signal => request('/typing/me/summits/', { signal, redirectOnUnauthorized: false }),
   todayBests: signal => request('/typing/me/bests/?period=today', { signal }),
   activities: signal => request('/typing/activities/', { signal }),
   attempt: (id, signal) => request(`/typing/attempts/${id}/`, { signal }),

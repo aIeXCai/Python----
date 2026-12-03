@@ -1,4 +1,7 @@
+import { useState } from 'react'
 import { Crown, RefreshCw } from 'lucide-react'
+import { SherpaButton, SherpaDialog } from './AchievementBadge.jsx'
+import { hasAchievement } from './achievement.js'
 import TitleBadge from './TitleBadge.jsx'
 
 function formatPoints(value) {
@@ -19,6 +22,8 @@ const MEDAL_CLASS = { 1: 'gold', 2: 'silver', 3: 'bronze' }
 export default function PointsBoard({ data, loading, onRefresh, updatedAt, onOpenTitle }) {
   const entries = data?.entries || []
   const me = data?.me
+  // 一份弹窗给整个榜单用：点谁的金色图标都显示同一条通用成就说明，不展示他人明细。
+  const [sherpaOpen, setSherpaOpen] = useState(false)
 
   return (
     <section className="points-board" aria-label="班级风云榜">
@@ -51,16 +56,22 @@ export default function PointsBoard({ data, loading, onRefresh, updatedAt, onOpe
                   {entry.label}
                   {entry.self ? <em>我</em> : null}
                 </span>
-                {entry.title ? (
-                  <button
-                    type="button"
-                    className="points-board-title-btn"
-                    onClick={() => onOpenTitle?.(entry)}
-                    title={`查看 ${entry.label} 的境界天梯`}
-                  >
-                    <TitleBadge title={entry.title} size={11} className="points-board-title" />
-                  </button>
-                ) : null}
+                <span className="points-board-tier">
+                  {entry.title ? (
+                    <button
+                      type="button"
+                      className="points-board-title-btn"
+                      onClick={() => onOpenTitle?.(entry)}
+                      title={`查看 ${entry.label} 的境界天梯`}
+                    >
+                      <TitleBadge title={entry.title} size={11} className="points-board-title" />
+                    </button>
+                  ) : null}
+                  {/* 图标跟在称号右侧、姓名行保持原样；未获得的人不显示 */}
+                  {hasAchievement(entry.achievements) ? (
+                    <SherpaButton size="board" onClick={() => setSherpaOpen(true)} />
+                  ) : null}
+                </span>
               </span>
               <span
                 className="points-board-score"
@@ -77,6 +88,8 @@ export default function PointsBoard({ data, loading, onRefresh, updatedAt, onOpe
         {me ? <span>我目前第 {me.rank} 名</span> : <span>共 {entries.length} 人</span>}
         <span>{updatedAt ? `${updatedAt} 更新` : '每 20 秒自动刷新'}</span>
       </footer>
+
+      <SherpaDialog open={sherpaOpen} onClose={() => setSherpaOpen(false)} />
     </section>
   )
 }

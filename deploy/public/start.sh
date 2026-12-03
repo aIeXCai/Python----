@@ -124,6 +124,19 @@ fi
 echo "[start] 迁移数据库"
 "$PY" manage.py migrate --noinput
 
+# 一次性：把线上已有的可信登顶补录成雪山收藏。
+# 收藏表在 2026-12 这次发布才出现，历史成绩不会自动点亮；不补的话老学生会看到「0/14」。
+# 只认服务端记录的 summit_at / result.summit，缺峰 ID 的旧记录跳过、不猜归属；
+# 命令本身幂等（get_or_create），重复执行无变化，出错不清标记、下次启动重试。
+SUMMIT_FLAG="$DATA/.summit_backfill_v1"
+if [ ! -f "$SUMMIT_FLAG" ]; then
+    if "$PY" manage.py backfill_summit_collection; then
+        printf 'done\n' > "$SUMMIT_FLAG"
+    else
+        echo "[start] ⚠️ 雪山收藏历史补录失败，下次启动重试"
+    fi
+fi
+
 # 一次性：关闭存量小测的海克斯抽卡。
 # 原因：QuizSession.hex_enabled 的模型默认值是 True，迁移 0009 给所有历史小测都填了 True，
 # 学生一进纯选择题小测就会抽卡。这里只改「已有记录」，用标记文件保证只执行一次，

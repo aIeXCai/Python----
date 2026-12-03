@@ -10,6 +10,7 @@ from .activities import student_activities
 from .importing import is_han_character
 from .models import Language, TypingArticleRevision, TypingAttempt, TypingPointSubmission
 from .scoring import DURATION_SECONDS, progress_for, score_for, target_seconds
+from .summits import record_award
 
 
 def session_articles(attempt):
@@ -87,6 +88,9 @@ def finish(attempt, now):
     TypingPointSubmission.objects.create(attempt=attempt, score=score, settled_at=now)
     # 积分：打多少次发多少次，不封顶（2026-11-24 定稿口径）。
     safe_settle(settle_typing, attempt, score, settled_at=now)
+    # 收藏补偿：同步阶段若已点亮这里是空操作；漏掉的在这里补齐。
+    if attempt.result['summit']:
+        record_award(attempt)
 
 
 @transaction.atomic
@@ -119,14 +123,19 @@ def sync_attempt(student, pk, data, *, action=None):
         with localcontext() as ctx:
             ctx.prec = 30
             attempt.progress = (Decimal(progress.numerator) / progress.denominator).quantize(Decimal('1e-18'))
+        summited_now = False
         if progress < 1:
             attempt.progress = min(attempt.progress, Decimal('0.999999999999999999'))
         elif attempt.summit_at is None:
             attempt.summit_at = now
             attempt.summit_elapsed = DURATION_SECONDS - (attempt.deadline_at - now).total_seconds()
+            summited_now = True
         attempt.checkpoint = segments
         attempt.checkpoint_seq = data['seq']
         attempt.save(update_fields=['checkpoint', 'checkpoint_seq', 'progress', 'summit_at', 'summit_elapsed'])
+        # 服务端算定登顶就立刻点亮，不等练习结束；finish 再补偿一次。
+        if summited_now:
+            record_award(attempt)
     if action == 'complete' and now < attempt.deadline_at:
         articles = session_articles(attempt)
         if (not attempt.checkpoint or len(attempt.checkpoint) != 1

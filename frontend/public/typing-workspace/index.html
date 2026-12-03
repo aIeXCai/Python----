@@ -98,6 +98,58 @@ button.ref{border:0;border-radius:2px;padding:0 1px;color:#4e665b;line-height:in
 #connection{color:#92321f}#articleSelect{max-width:22em;min-width:0;text-overflow:ellipsis}
 #desk[data-paused=true]{cursor:default}
 
+/* ── 雪山收藏册 ─────────────────────────────────────────────── */
+.album-entry{margin-left:auto;flex:none;padding:8px 13px;border:1px solid #c2d5bf;border-radius:9px;background:#fffdf2;color:#174b3a;font-size:13px;font-weight:600;white-space:nowrap}
+.album-entry:hover{background:#f4f2df}
+.album-entry:focus-visible{outline:2px solid #d9fc99;outline-offset:2px}
+.album{position:fixed;inset:0;margin:auto;width:min(1200px,calc(100% - 24px));max-height:calc(100vh - 24px);padding:0;border:1px solid #4d6b5b;border-radius:16px;background:#fffdf2;color:var(--ink);box-shadow:0 24px 70px #0a261b73;overflow:hidden}
+.album::backdrop{background:#0d281ec4}
+.album-head{position:relative;padding:15px 20px;background:linear-gradient(90deg,#154334 31%,#174e3fee 62%,#174e3f66),url("./everest-mascots.webp") right 43%/auto 230% no-repeat;color:#fff9e5}
+.album-head h2{margin:0;font:700 28px/1.2 "Songti SC",SimSun,serif}
+.album-head p{margin:5px 0 0;font-size:12px;color:#e6f0dc}
+.album-close{position:absolute;top:12px;right:12px;width:32px;height:32px;padding:0;font-size:20px;line-height:1;color:#fff9e5;background:#17392fe0;border:1px solid #bfd4c670;border-radius:8px}
+.album-close:focus-visible{outline-color:#d9fc99}
+.album-body{display:grid;grid-template-columns:minmax(0,1fr) 212px;gap:16px;padding:16px 20px 18px;max-height:calc(100vh - 150px);overflow:auto;overscroll-behavior:contain}
+.album-progress{display:flex;align-items:center;gap:11px;margin-bottom:10px;color:var(--muted);font-size:12px}
+.album-progress b{color:#173f31;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.album-track{height:7px;max-width:230px;min-width:30px;flex:1;border-radius:20px;background:#e3e9df;overflow:hidden}
+.album-track i{display:block;height:100%;width:0;background:linear-gradient(90deg,#24684f,#77ab73);border-radius:inherit;transition:width .3s ease}
+.album-peaks{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}
+.album-peak{position:relative;margin:0;overflow:hidden;min-width:0;border:1px solid #dce1db;border-radius:8px;background:#f5f6ef}
+.album-peak.lit{border-color:#9ab89c;background:#edf4e9}
+.album-peak img{display:block;width:100%;height:78px;object-fit:cover;filter:grayscale(1) contrast(.76);opacity:.64}
+.album-peak.lit img{filter:none;opacity:1}
+.album-peak figcaption{padding:7px 8px 8px}
+.album-peak strong{display:flex;align-items:center;min-height:2.7em;font-size:13px;line-height:1.25;font-weight:700;overflow-wrap:anywhere}
+.album-height{display:block;margin-top:1px;color:var(--muted);font-size:11.5px}
+.album-tag{position:absolute;top:5px;left:5px;padding:2px 6px;border-radius:5px;color:#2e4039;background:#eef0e9;font-size:10.5px;font-weight:700}
+.album-peak.lit .album-tag{color:#fffbea;background:#205a43}
+.album-award{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:235px;padding:16px 12px;border:1px solid #dce5d6;border-radius:12px;background:#eef1e8}
+.album-award[data-awarded=true]{border-color:#daba74;background:radial-gradient(ellipse at 50% 28%,#fff7d3,#f2e4ba)}
+.album-medal img{display:block;width:52px;height:52px;object-fit:contain;filter:grayscale(1);opacity:.58}
+.album-award[data-awarded=true] .album-medal img{filter:none;opacity:1}
+.album-award-status{margin-top:6px;font-size:11px;font-weight:700;color:#51665a}
+.album-award[data-awarded=true] .album-award-status{color:#855a1d}
+.album-award h3{margin:5px 0;font:700 19px/1.2 "Songti SC",SimSun,serif}
+.album-award p{margin:0;font-size:12px;color:var(--muted)}
+.album-award .album-award-note{margin-top:11px;padding-top:8px;border-top:1px solid #cbd8c8;font-size:11px;line-height:1.6}
+.album-award .album-award-note span{display:block;font-size:10.5px;opacity:.86}
+.album-award[data-awarded=true] .album-award-note{color:#73501e;border-color:#d9c28b}
+.album-empty{padding:16px;color:var(--muted);font-size:13px}
+.album-toast{position:fixed;left:50%;bottom:26px;z-index:10;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;background:#f7ecc8;border:1px solid #c9a86a;color:#4a3410;font-size:13px;font-weight:600;box-shadow:0 10px 26px #16342b38;animation:album-toast-in .28s ease-out}
+.album-toast b{color:#8a5c12}
+@keyframes album-toast-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+@media(max-width:1060px){.album-peaks{grid-template-columns:repeat(4,minmax(0,1fr))}.album-body{grid-template-columns:minmax(0,1fr) 190px}.album-peak img{height:86px}}
+@media(max-width:680px){
+  .album{width:calc(100% - 12px)}
+  .album-head{padding:12px 14px}.album-head h2{font-size:22px}
+  .album-body{grid-template-columns:1fr;padding:10px;max-height:calc(100vh - 130px)}
+  .album-peaks{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+  .album-award{min-height:0;padding:13px}
+  .album-entry{font-size:12px;padding:7px 10px}
+}
+@media(prefers-reduced-motion:reduce){.album-toast{animation:none}}
+
 </style>
 <body>
 <main>
@@ -106,6 +158,7 @@ button.ref{border:0;border-radius:2px;padding:0 1px;color:#4e665b;line-height:in
     <h1 id="welcome-title">打字登山</h1>
     <p class="today-bests" aria-live="polite">今日最高分：<span>中文 <b id="todayZh">—</b></span>；<span>英文 <b id="todayEn">—</b></span></p>
   </div>
+  <button class="album-entry" id="albumEntry" type="button" aria-haspopup="dialog" aria-expanded="false">雪山收藏 · <span id="albumEntryCount">—</span></button>
 </section>
 <div class="toolbar">
   <div class="tabs" role="group" aria-label="练习语言">
@@ -187,6 +240,30 @@ button.ref{border:0;border-radius:2px;padding:0 1px;color:#4e665b;line-height:in
     <form method="dialog" class="resultfooter"><button class="primary" autofocus>关闭</button></form>
   </div>
 </dialog>
+<dialog id="album" class="album" aria-labelledby="albumTitle">
+  <div class="album-head">
+    <h2 id="albumTitle">雪山收藏册</h2>
+    <p>在打字登山中首次登顶一座雪山，即可点亮这一座。</p>
+    <button class="album-close" id="albumClose" type="button" aria-label="关闭收藏册">×</button>
+  </div>
+  <div class="album-body">
+    <div>
+      <div class="album-progress">
+        <span>已点亮</span><b id="albumAmount">0 / 14</b>
+        <div class="album-track" id="albumTrack" role="progressbar" aria-label="已点亮雪山" aria-valuemin="0" aria-valuemax="14" aria-valuenow="0"><i id="albumFill"></i></div>
+      </div>
+      <div class="album-peaks" id="albumPeaks" aria-label="14 座雪山" aria-busy="true"></div>
+    </div>
+    <aside class="album-award" id="albumAward" data-awarded="false">
+      <div class="album-medal"><img src="./baisheng-sherpa.webp" alt="" width="52" height="52"></div>
+      <div class="album-award-status" id="albumAwardStatus">称号待解锁</div>
+      <h3>白省夏尔巴</h3>
+      <p id="albumAwardCopy">集齐 14 座雪山即可获得。</p>
+      <p class="album-award-note">永久称号<span>展示于个人主页和班级风云榜</span></p>
+    </aside>
+  </div>
+</dialog>
+<div class="album-toast" id="albumToast" role="status" aria-live="polite" hidden></div>
 <script type="module" src="./workspace.js"></script>
 </body>
 </html>

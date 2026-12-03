@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>白省修仙传 · 雪山收藏册</title>
+<style>
+@font-face{font-family:LongCang;src:url(assets/longcang.ttf);font-display:swap}
+:root{--pine:#163f35;--paper:#fffdf2;--ink:#213f34;--faint:#51665a;--line:#dce4d7;--gold:#855a1d}
+*{box-sizing:border-box}body{margin:0;background:#edf0e7;color:var(--ink);font:14px/1.5 system-ui,"PingFang SC",sans-serif}
+h1,h2,h3,p,figure{margin:0}button{font:inherit;cursor:pointer}button:focus-visible{outline:2px solid #3b865f;outline-offset:3px}[hidden]{display:none!important}
+header{background:var(--pine);color:#fff8e5}.nav,main{width:min(1280px,calc(100% - 42px));margin:auto}
+.nav{height:62px;display:flex;align-items:center;justify-content:space-between;gap:10px}.brand{display:flex;align-items:center;gap:9px;white-space:nowrap;font:30px/1 LongCang,serif}.brand img{width:41px;height:41px;object-fit:contain}.preview-note{font-size:12px;color:#deebdf}
+main{padding:17px 0 25px}.tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:13px}.tools h1{font-size:21px}.states{display:flex;gap:4px;flex-wrap:wrap;padding:4px;background:#e0e8dc;border-radius:10px}
+.states button{border:0;background:transparent;color:#345648;border-radius:7px;padding:6px 10px;font-size:12px}.states button[aria-pressed=true]{background:var(--pine);color:#fffaf0}
+.scene{position:relative;padding:19px;border:1px solid #627e6d;border-radius:20px;background:linear-gradient(#153e34a0,#173c35bc),url(assets/hikers.webp) center / cover no-repeat}
+.scene-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:10px;color:#fff8e5;font-weight:700}.entry{padding:6px 11px;border:1px solid #c2d5bf;border-radius:8px;background:#f7f6e6;color:var(--pine);font-size:13px}
+.collection{overflow:hidden;border-radius:16px;background:var(--paper);box-shadow:0 20px 45px #0a261b64}.book-head{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;padding:15px 20px;background:linear-gradient(90deg,#154334 31%,#174e3fef 55%,#174e3f40),url(assets/hikers.webp) right 43% / auto 230% no-repeat;color:#fff9e5}
+.book-head h2{font:700 30px/1.2 "Songti SC",SimSun,serif}.book-head p{font-size:12px;margin-top:5px}.close{width:32px;height:32px;border:1px solid #bfd4c670;border-radius:8px;color:white;background:#17392fe0;font-size:20px;line-height:1}
+.book{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:15px;padding:15px 18px 17px}
+.progress{display:flex;align-items:center;gap:11px;margin-bottom:10px;color:var(--faint);font-size:12px}.progress b{color:var(--pine);font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}.track{height:7px;max-width:230px;min-width:30px;flex:1;border-radius:20px;background:#e3e9df;overflow:hidden}.track i{display:block;height:100%;background:linear-gradient(90deg,#24684f,#77ab73);border-radius:inherit}
+.peaks{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}.peak{position:relative;overflow:hidden;border-radius:8px;border:1px solid #dce1db;min-width:0;background:#f5f6ef}.peak.lit{border-color:#9ab89c;background:#edf4e9}.peak img{display:block;width:100%;height:62px;object-fit:cover;filter:grayscale(1) contrast(.76);opacity:.64}.peak.lit img{filter:none;opacity:1}.peak figcaption{padding:5px 5px 6px}.peak strong{display:flex;align-items:center;min-height:2.7em;line-height:1.2;font-size:11px;overflow-wrap:anywhere}.height{color:var(--faint);font-size:10px}.tag{position:absolute;top:4px;left:4px;padding:1px 4px;border-radius:4px;color:#2e4039;background:#eef0e9;font-size:9px;font-weight:700}.lit .tag{color:#fffbea;background:#205a43}
+.award{display:flex;align-items:center;flex-direction:column;justify-content:center;text-align:center;min-height:250px;padding:14px 12px;background:#eef1e8;border:1px solid #dce5d6;border-radius:12px}.award[data-awarded=true]{background:radial-gradient(ellipse at 50% 28%,#fff7d3,#f2e4ba);border-color:#daba74}.medal{display:grid;place-items:center;width:71px;height:71px;margin:5px;border-radius:33% 33% 42% 42%;background:#d6e0d4;border:3px double #9aab9b;color:#5c7263;font-size:30px;text-shadow:0 1px #fff5d7}.award[data-awarded=true] .medal{background:linear-gradient(145deg,#fff0b4,#e8b556);border-color:#9d6d23;color:#6f4b16}
+.award-status{font-size:11px;font-weight:700;color:#51665a}.award[data-awarded=true] .award-status{color:var(--gold)}.award h3{margin:6px 0;font:700 23px/1.2 "Songti SC",SimSun,serif}.award p{font-size:12px;color:var(--faint)}.award .award-detail{margin-top:11px;padding-top:8px;border-top:1px solid #cbd8c8}.award[data-awarded=true] .award-detail{color:#73501e;border-color:#d9c28b}
+.placements{margin-top:14px}.placements h2{font-size:16px;margin-bottom:7px}.samples{display:grid;grid-template-columns:1fr 1fr;gap:12px}.sample{padding:12px 16px;background:var(--paper);border:1px solid var(--line);border-radius:12px}.sample h3{font-size:12px;color:var(--faint);margin-bottom:6px}.person{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.person strong{font-size:15px}.person .score{margin-left:auto;font-weight:700}.tier,.honor{font-size:11px;border-radius:5px;padding:3px 6px;white-space:nowrap}.tier{background:#e7eee3;color:#245642}.honor{background:#f3e3b8;color:#694710;border:1px solid #ddc68c;font-weight:750}.foot{font-size:11px;color:var(--faint);margin-top:5px}
+.sample h3{margin-bottom:8px}.scorecard{display:flex;align-items:flex-start;gap:12px}.scoremark{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:11px;background:#1b5946;color:#fff7e1;font-size:25px}.scorecopy{min-width:0}.scorename{font-size:12px;color:var(--faint)}.scorevalue{color:#193f32;font-size:27px;font-weight:800;line-height:1.2}.scorevalue small{font-size:12px}.current-level,.level-group{display:flex;align-items:center;gap:4px 6px}.current-level{flex-wrap:wrap;margin-top:6px;font-size:12px}.level-group{min-width:0;flex-wrap:wrap}.level{color:#285eab;font-weight:700;white-space:nowrap}.path{padding:0 5px;border:1px solid #967735;color:#76541d;border-radius:6px;font-size:10px}.next{color:var(--faint)}.boardrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;padding:9px;background:#e4eee0;border-radius:8px}.rank{border-radius:7px;padding:2px 7px;background:#f8ebc5;color:var(--gold);font-weight:750}.name-row{display:flex;align-items:center;gap:4px 6px;flex-wrap:wrap}.name-row strong{font-size:14px}.mine{border-radius:5px;padding:1px 4px;color:white;background:#1e5b47;font-size:10px}.boardlevel{margin-top:4px;font-size:11px}.boardscore{color:#205943;font-weight:750;white-space:nowrap}.placement-note{font-size:11px;color:var(--faint);margin-top:8px}
+.achievement-link{display:inline-grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:transparent;vertical-align:middle}.achievement-link img{width:29px;height:29px;object-fit:contain;filter:drop-shadow(0 1px 2px #aa761aaa)}.achievement-link:hover{background:#f2e1a9}.boardrow .achievement-link{width:30px;height:28px}.boardrow .achievement-link img{width:25px;height:25px}
+.medal{background:none;border:0;text-shadow:none}.award[data-awarded=true] .medal{background:none;border:0}.medal img{width:70px;height:70px;object-fit:contain;filter:grayscale(1);opacity:.58}.award[data-awarded=true] .medal img{filter:none;opacity:1}
+.achievement-dialog{position:fixed;inset:0;padding:0;margin:auto;width:min(390px,calc(100% - 32px));color:var(--ink);background:var(--paper);border:1px solid #ddc48a;border-radius:18px;box-shadow:0 18px 70px #0c30266e;text-align:center}.achievement-dialog::backdrop{background:#0d281ec4}.achievement-top{position:relative;padding:20px 18px 16px;background:radial-gradient(ellipse at 50% 25%,#fffbdf,#f2dfaa)}.achievement-top img{display:block;width:90px;height:90px;margin:0 auto 5px;object-fit:contain;filter:drop-shadow(0 3px 4px #ad721859)}.achievement-top .close{position:absolute;top:10px;right:10px;color:#674817;background:#fff8e1;border-color:#d6bf87}.achievement-top h2{font:700 27px/1.2 "Songti SC",SimSun,serif;margin-top:3px}.achievement-top p{font-size:11px;color:#74501f;font-weight:750}.achievement-body{padding:15px 20px 20px}.achievement-body p{margin-bottom:8px;color:#435b50}.achievement-body p:first-child{font-weight:700;color:var(--ink)}.achievement-body button{margin-top:6px;padding:7px 23px;border:1px solid #225944;border-radius:8px;background:#225944;color:white;font-weight:700}
+@media(max-width:1060px){.peaks{grid-template-columns:repeat(4,minmax(0,1fr))}.book{grid-template-columns:minmax(0,1fr) 200px}}
+@media(max-width:680px){.nav,main{width:calc(100% - 20px)}.scene{padding:9px}.book{grid-template-columns:1fr;padding:10px}.book-head{padding:11px 13px}.book-head h2{font-size:24px}.peaks{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.award{min-height:0;padding:13px}.samples{grid-template-columns:1fr}.preview-note{display:none}.brand{font-size:25px}.peak img{height:58px}}
+</style>
+</head>
+<body>
+<header><div class="nav"><div class="brand"><img src="assets/school-logo.webp" alt="白云实验学校校徽"><span>白省修仙传</span></div><span class="preview-note">打字登山 · 交互视觉稿</span></div></header>
+<main>
+<div class="tools"><h1>雪山收藏 · 视觉方案</h1><div class="states" role="group" aria-label="演示进度"><button data-count="0">0 / 14 未开始</button><button data-count="8">8 / 14 收集中</button><button data-count="14">14 / 14 已集齐</button></div></div>
+<section class="scene" aria-label="打字登山弹窗预览">
+<div class="scene-bar"><span>打字登山</span><button class="entry" id="open" aria-controls="collection" aria-expanded="true">雪山收藏 · <span id="entry-count"></span></button></div>
+<section class="collection" id="collection" aria-labelledby="book-title">
+<div class="book-head"><div><h2 id="book-title">雪山收藏册</h2><p>在打字登山中首次登顶一座雪山，即可点亮这一座。</p></div><button class="close" id="close" aria-label="关闭收藏册">×</button></div>
+<div class="book">
+<div><div class="progress"><span>已点亮</span><b id="amount"></b><div class="track" id="progress" role="progressbar" aria-label="已点亮雪山" aria-valuemin="0" aria-valuemax="14"><i id="fill"></i></div></div><div class="peaks" id="peaks" aria-label="14 座雪山"></div></div>
+<aside class="award" id="award"><div class="medal" aria-hidden="true"><img src="assets/登山成就.webp" alt="" width="70" height="70"></div><div class="award-status" id="award-status"></div><h3>白省夏尔巴</h3><p id="award-copy"></p><p class="award-detail">永久称号 · 展示于个人主页和班级风云榜</p></aside>
+</div>
+</section></section>
+<section class="placements"><h2>称号在现有主页中的位置</h2><div class="samples">
+<article class="sample"><h3>选课首页 · 我的积分</h3>
+  <div class="scorecard"><div class="scoremark" aria-hidden="true">✧</div><div class="scorecopy">
+    <p class="scorename">我的积分</p><p class="scorevalue">194.6 <small>分</small></p>
+    <div class="current-level"><span class="level-group"><span class="path">双修</span><span class="level">格物修士 ›</span><button class="achievement-link demo-honor" type="button" aria-label="查看白省夏尔巴成就" aria-haspopup="dialog" title="白省夏尔巴"><img src="assets/登山成就.webp" alt="" width="29" height="29"></button></span><span class="next">距 南山行者 还差 105.4 分</span></div>
+  </div></div><p class="placement-note">金色图标在当前境界右侧，点它查看成就。</p>
+</article>
+<article class="sample"><h3>选课首页 · 班级风云榜</h3>
+  <div class="boardrow"><span class="rank">1</span><div>
+    <div class="name-row"><strong>ash 1号</strong><span class="mine">我</span></div>
+    <div class="boardlevel level-group"><span class="path">双修</span><span class="level">格物修士</span><button class="achievement-link demo-honor" type="button" aria-label="查看白省夏尔巴成就" aria-haspopup="dialog" title="白省夏尔巴"><img src="assets/登山成就.webp" alt="" width="25" height="25"></button></div>
+  </div><span class="boardscore">194.6</span></div>
+  <p class="placement-note">图标跟随境界，积分仍在最右侧。</p>
+</article>
+</div></section>
+</main>
+<dialog class="achievement-dialog" id="achievement" aria-labelledby="achievement-title" aria-describedby="achievement-description">
+  <div class="achievement-top">
+    <form method="dialog"><button class="close" aria-label="关闭成就说明">×</button></form>
+    <img src="assets/登山成就.webp" alt="" width="90" height="90">
+    <p>永久登山成就</p><h2 id="achievement-title">白省夏尔巴</h2>
+  </div>
+  <div class="achievement-body">
+    <p id="achievement-description">在打字登山中登顶全部 14 座 8000 米雪山。</p>
+    <p>已完成 14 / 14 · 获得后持续展示</p>
+    <form method="dialog"><button autofocus>知道了</button></form>
+  </div>
+</dialog>
+<script>
+const peaks=[
+['01-everest','珠穆朗玛峰','8848.86'],['02-k2','乔戈里峰','8611'],['03-kangchenjunga','干城章嘉峰','8586'],['04-lhotse','洛子峰','8516'],['05-makalu','马卡鲁峰','8485'],['06-cho-oyu','卓奥友峰','8201'],['07-dhaulagiri-i','道拉吉里Ⅰ峰','8167'],['08-manaslu','马纳斯卢峰','8163'],['09-nanga-parbat','南迦帕尔巴特峰','8126'],['10-annapurna-i','安纳普尔纳Ⅰ峰','8091'],['11-gasherbrum-i','加舒尔布鲁木Ⅰ峰','8080'],['12-broad-peak','布洛阿特峰','8047'],['13-gasherbrum-ii','加舒尔布鲁木Ⅱ峰','8035'],['14-shishapangma','希夏邦马峰','8027']
+];
+const example=new Set([0,1,3,4,5,7,10,13]);
+const byId=id=>document.getElementById(id);
+const collection=byId('collection');
+function setOpen(visible){collection.hidden=!visible;byId('open').setAttribute('aria-expanded',String(visible))}
+function render(count){
+  document.querySelectorAll('[data-count]').forEach(button=>button.setAttribute('aria-pressed',String(Number(button.dataset.count)===count)));
+  byId('amount').textContent=count+' / 14';byId('entry-count').textContent=count+'/14';
+  byId('progress').setAttribute('aria-valuenow',count);byId('fill').style.width=count/14*100+'%';
+  byId('peaks').replaceChildren(...peaks.map(([id,name,height],i)=>{
+    const lit=count===14||(count===8&&example.has(i));
+    const card=document.createElement('figure');card.className='peak'+(lit?' lit':'');
+    const img=document.createElement('img');img.src='assets/'+id+'.webp';img.alt='';img.width=360;img.height=135;
+    const status=document.createElement('span');status.className='tag';status.textContent=lit?'✓ 已登顶':'未点亮';
+    const caption=document.createElement('figcaption');
+    const label=document.createElement('strong');label.textContent=name;
+    const altitude=document.createElement('div');altitude.className='height';altitude.textContent=height+' 米';
+    caption.append(label,altitude);card.append(img,status,caption);return card;
+  }));
+  const awarded=count===14;
+  byId('award').dataset.awarded=awarded;
+  byId('award-status').textContent=awarded?'✓ 称号已获得':'称号待解锁';
+  byId('award-copy').textContent=awarded?'14 座雪山全部登顶！':count===0?'集齐 14 座雪山即可获得。':'再登顶 '+(14-count)+' 座雪山即可获得。';
+  document.querySelectorAll('.demo-honor').forEach(el=>{el.hidden=!awarded});
+}
+document.querySelector('.states').addEventListener('click',event=>{
+  const button=event.target.closest('[data-count]');if(!button)return;
+  setOpen(true);render(Number(button.dataset.count));
+});
+byId('open').addEventListener('click',()=>{setOpen(true);byId('close').focus()});
+byId('close').addEventListener('click',()=>{setOpen(false);byId('open').focus()});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!byId('achievement').open&&!collection.hidden){setOpen(false);byId('open').focus()}});
+document.querySelectorAll('.achievement-link').forEach(button=>button.addEventListener('click',()=>byId('achievement').showModal()));
+render(8);
+</script>
+</body>
+</html>

@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from users.permissions import IsStudent, IsTeacher
+from users.views import no_store_response
 
 from .activities import (
     TRIAL_GRADES, close_activity, current_activity, managed_grades, publish_activity, require_class, start_attempt, student_activities,
@@ -18,6 +19,7 @@ from .serializers import (
     ArticleOptionsSerializer, ClassSettingsSerializer, PublishActivitySerializer, StartAttemptSerializer,
     SyncAttemptSerializer,
 )
+from .summits import collection_payload, collection_summary
 from .workspace import leaderboard, session_articles, summit_seconds, sync_attempt
 
 
@@ -181,11 +183,27 @@ class StudentSyncAttemptView(APIView):
         body.is_valid(raise_exception=True)
         attempt = sync_attempt(request.user, attempt_id, body.validated_data,
                                action='complete' if body.validated_data['complete'] else None)
-        return Response({
+        award = getattr(attempt, 'award', None) or {}
+        payload = {
             'ack': attempt.checkpoint_seq, 'result': attempt.result,
             'summit_seconds': summit_seconds(attempt),
             'board': leaderboard(request.user, attempt.activity, attempt.language),
-        })
+        }
+        # 有登顶才带收藏摘要，普通同步不额外查库。
+        if attempt.summit_at is not None:
+            payload['collection'] = collection_summary(request.user)
+            payload['newly_collected_peak_id'] = award.get('newly_collected_peak_id')
+            payload['newly_awarded_achievement'] = bool(award.get('newly_awarded'))
+        return Response(payload)
+
+
+class StudentSummitsView(APIView):
+    """本人雪山收藏。只认登录态，不接受 user_id 代查别人的收藏。"""
+
+    permission_classes = [IsStudent]
+
+    def get(self, request):
+        return no_store_response(collection_payload(request.user))
 
 
 class StudentLeaderboardView(APIView):

@@ -619,6 +619,19 @@ async function sync() {
         complete: completedArticle });
       renderRank(reply.board);
       if (reply.summit_seconds !== null) summitAt = reply.summit_seconds;
+      if (reply.collection) {
+        $('albumEntryCount').textContent = reply.collection.collected_count + '/'
+          + reply.collection.total_count;
+        if (reply.newly_collected_peak_id) {
+          album = null;
+          toast('雪山收藏 +1 · ' + peakName(reply.newly_collected_peak_id));
+        }
+        if (reply.newly_awarded_achievement) {
+          album = null;
+          toast('集齐 14 座雪山！获得「白省夏尔巴」永久成就');
+        }
+        if ($('album').open && !album) loadAlbum();
+      }
       if (reply.result) {
         result = reply.result;
         refreshTodayBests();
@@ -800,7 +813,110 @@ answer.onkeydown = event => {
     renderCaret();
   }
 };
+// ── 雪山收藏册 ──────────────────────────────────────────────
+// 收藏状态只由服务端给：前端不做「到顶就点亮」，也不自己攒 14 座推断发奖。
+let album = null;
+let toastTimer = 0;
+
+const peakName = id => routes[id]?.peak || '新雪山';
+
+function renderAlbum() {
+  const peaks = album?.peaks || [];
+  const count = album?.collected_count ?? 0;
+  const total = album?.total_count ?? 14;
+  $('albumEntryCount').textContent = album ? count + '/' + total : '—';
+  $('albumAmount').textContent = count + ' / ' + total;
+  const track = $('albumTrack');
+  track.setAttribute('aria-valuemax', String(total));
+  track.setAttribute('aria-valuenow', String(count));
+  $('albumFill').style.width = (total ? count / total * 100 : 0) + '%';
+
+  const list = $('albumPeaks');
+  list.setAttribute('aria-busy', 'false');
+  if (!peaks.length) {
+    list.replaceChildren(Object.assign(document.createElement('p'), {
+      className: 'album-empty', textContent: '暂时读不到收藏进度，请稍后再试。',
+    }));
+  } else {
+    list.replaceChildren(...peaks.map(peak => {
+      const card = document.createElement('figure');
+      card.className = 'album-peak' + (peak.collected ? ' lit' : '');
+      card.setAttribute('aria-label', peak.name + '，' + (peak.collected ? '已登顶' : '未点亮'));
+      const img = document.createElement('img');
+      img.src = '../typing-peaks/' + peak.id + '.webp';
+      img.alt = '';
+      img.width = 360;
+      img.height = 135;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      const tag = Object.assign(document.createElement('span'), {
+        className: 'album-tag', textContent: peak.collected ? '✓ 已登顶' : '未点亮',
+      });
+      const caption = document.createElement('figcaption');
+      const name = Object.assign(document.createElement('strong'), { textContent: peak.name });
+      const height = Object.assign(document.createElement('span'), {
+        className: 'album-height', textContent: peak.altitude + ' 米',
+      });
+      caption.append(name, height);
+      card.append(img, tag, caption);
+      return card;
+    }));
+  }
+
+  const awarded = Boolean(album?.achievement?.awarded_at);
+  const award = $('albumAward');
+  award.dataset.awarded = String(awarded);
+  $('albumAwardStatus').textContent = awarded ? '✓ 称号已获得' : '称号待解锁';
+  $('albumAwardCopy').textContent = awarded ? total + ' 座雪山全部登顶！'
+    : count === 0 ? '集齐 ' + total + ' 座雪山即可获得。'
+      : '再登顶 ' + Math.max(0, total - count) + ' 座雪山即可获得。';
+}
+
+async function loadAlbum() {
+  try {
+    album = await rpc('summits');
+    renderAlbum();
+  } catch (error) {
+    if (!album) {
+      $('albumPeaks').setAttribute('aria-busy', 'false');
+      $('albumPeaks').replaceChildren(Object.assign(document.createElement('p'), {
+        className: 'album-empty', textContent: '暂时读不到收藏进度：' + error.message,
+      }));
+    }
+  }
+}
+
+function openAlbum() {
+  $('album').showModal();
+  $('albumEntry').setAttribute('aria-expanded', 'true');
+  $('albumClose').focus();
+  loadAlbum();
+}
+
+function closeAlbum() {
+  if ($('album').open) $('album').close();
+}
+
+function toast(message) {
+  const el = $('albumToast');
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 4500);
+}
+
+$('albumEntry').onclick = openAlbum;
+$('albumClose').onclick = closeAlbum;
+$('album').addEventListener('cancel', closeAlbum);
+$('album').addEventListener('close', () => {
+  $('albumEntry').setAttribute('aria-expanded', 'false');
+  // 打开弹窗让打字框失焦但不暂停计时；关掉后回到原输入位置。
+  if (mode === 'typing' && !$('answer').disabled) focusInput();
+  else $('albumEntry').focus();
+});
+
 showLobby();
 load();
 refreshTodayBests();
+loadAlbum();
 requestAnimationFrame(update);

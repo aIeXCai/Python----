@@ -1,4 +1,7 @@
+import { useState } from 'react'
 import { ChevronRight, Receipt, Sparkles, Trophy } from 'lucide-react'
+import { SherpaButton, SherpaDialog } from './AchievementBadge.jsx'
+import { hasAchievement } from './achievement.js'
 import TitleBadge from './TitleBadge.jsx'
 
 function formatPoints(value) {
@@ -13,12 +16,14 @@ function formatPoints(value) {
  * 点称号可展开进阶天梯（onOpenLadder）；传 onOpenLedger 时右侧多出「积分明细」按钮。
  */
 export default function PointsCard({ data, loading, onOpenLadder, onOpenLedger }) {
+  const [sherpaOpen, setSherpaOpen] = useState(false)
   const balance = formatPoints(data?.balance)
   const rank = data?.rank
   const classSize = data?.class_size
   const earned = formatPoints(data?.earned_total)
   const spent = formatPoints(data?.spent_total)
   const title = data?.title
+  const sherpa = hasAchievement(data?.achievements)
 
   return (
     <section className="points-hero" aria-label="我的积分">
@@ -44,12 +49,17 @@ export default function PointsCard({ data, loading, onOpenLadder, onOpenLedger }
                 <TitleBadge title={title} size={15} />
                 <ChevronRight size={14} className="points-hero-title-hint" aria-hidden="true" />
               </button>
+              {/* 永久成就：独立按钮，不能嵌在称号按钮里，否则点称号会连带触发 */}
+              {sherpa ? <SherpaButton onClick={() => setSherpaOpen(true)} /> : null}
               <span className="points-hero-next">
                 {title.next
                   ? `距 ${title.next.name} 还差 ${formatPoints(title.next.remaining)} 分`
                   : '已达顶阶'}
               </span>
             </div>
+          ) : null}
+          {sherpa ? (
+            <SherpaDialog open={sherpaOpen} count={14} onClose={() => setSherpaOpen(false)} />
           ) : null}
           {title?.honor ? (
             <p className="points-hero-honor">曾为 {title.honor.name}</p>
