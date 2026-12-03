@@ -46,8 +46,13 @@ trap cleanup EXIT
 echo "$(ts) [1/5] 获取 GitHub 上 $BRANCH 的最新提交"
 
 MODE="git"
+# 先按 HTTP/1.1 试（历史上 HTTP/2 多路复用偶发卡住）；失败再用默认协议重试一次。
+# 只有两次都失败才回退源码包——源码包走 codeload，大仓库会被代理截断，能不用就不用。
 if ! git -c http.version=HTTP/1.1 fetch origin --quiet 2>/dev/null; then
-    MODE="tarball"
+    echo "      HTTP/1.1 取码失败，改用默认协议重试"
+    if ! git fetch origin --quiet 2>/dev/null; then
+        MODE="tarball"
+    fi
 fi
 
 if [ "$MODE" = "git" ]; then
