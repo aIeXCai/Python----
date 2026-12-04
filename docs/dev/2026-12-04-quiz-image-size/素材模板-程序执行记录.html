@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1424px; height: 400px; }
+  body {
+    background: #fff;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    padding: 22px 28px 20px;
+    color: #1b2436;
+  }
+  h1 { font-size: 24px; font-weight: 700; letter-spacing: .2px; }
+  .row { display: flex; gap: 30px; margin-top: 20px; height: 296px; }
+  .code {
+    flex: 0 0 684px; display: flex; flex-direction: column;
+    border-radius: 14px; background: #11182a; overflow: hidden;
+    box-shadow: 0 6px 18px rgba(17, 24, 42, .18);
+  }
+  .bar {
+    display: flex; align-items: center; gap: 8px; padding: 0 18px; height: 44px;
+    background: #1b2438; border-bottom: 1px solid #26314a;
+  }
+  .dot { width: 11px; height: 11px; border-radius: 50%; }
+  .dot.r { background: #ff5f57; } .dot.y { background: #febc2e; } .dot.g { background: #28c840; }
+  .fname { margin-left: 10px; color: #93a2bf; font-size: 14.5px; font-family: ui-monospace, Menlo, monospace; }
+  .lines { padding: 16px 20px 8px; }
+  .ln { display: flex; align-items: baseline; height: 42px; font-family: ui-monospace, Menlo, monospace; font-size: 22px; }
+  .no { width: 30px; flex: 0 0 30px; color: #5b6b8c; text-align: right; margin-right: 20px; }
+  .src { color: #e7eeff; white-space: pre; }
+  .kw { color: #ff9ecb; } .fn { color: #7fd4ff; } .num { color: #ffd479; }
+  .hint { margin-top: auto; padding: 0 20px 16px; color: #8b9bb8; font-size: 15px; }
+  .table {
+    flex: 1 1 auto; border: 1px solid #e4e9f4; border-radius: 14px;
+    background: #f8faff; padding: 16px 22px 14px; display: flex; flex-direction: column;
+    box-shadow: 0 4px 14px rgba(76, 96, 150, .08);
+  }
+  .table h2 { font-size: 19px; font-weight: 700; margin-bottom: 12px; }
+  .grid { display: grid; grid-template-columns: 1.1fr 1fr 1fr; row-gap: 0; }
+  .grid .h {
+    padding: 9px 0; background: #edf2fe; color: #46536e;
+    font-size: 15.5px; font-weight: 700; text-align: center;
+  }
+  .grid .h:first-child { border-radius: 8px 0 0 8px; }
+  .grid .h:last-child { border-radius: 0 8px 8px 0; }
+  .grid .c { padding: 9px 0; text-align: center; font-size: 17px; color: #26314a; }
+  .grid .c:last-of-type { font-weight: 700; }
+  .qmark {
+    display: inline-grid; place-items: center; width: 56px; height: 32px;
+    border: 1.6px solid #e8b422; border-radius: 7px; background: #fff8e2;
+    color: #b8860b; font-weight: 800; font-size: 17.5px;
+  }
+  .note { margin-top: auto; padding-top: 10px; color: #7c879e; font-size: 14.5px; }
+</style>
+</head>
+<body>
+  <h1>小明的程序与执行记录</h1>
+  <div class="row">
+    <div class="code">
+      <div class="bar">
+        <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="fname">sum.py</span>
+      </div>
+      <div class="lines">
+        <div class="ln"><span class="no">1</span><span class="src">s = <span class="num">0</span></span></div>
+        <div class="ln"><span class="no">2</span><span class="src"><span class="kw">for</span> i <span class="kw">in</span> <span class="fn">range</span>(<span class="num">1</span>, <span class="num">5</span>):</span></div>
+        <div class="ln"><span class="no">3</span><span class="src">    s = s + i</span></div>
+        <div class="ln"><span class="no">4</span><span class="src"><span class="fn">print</span>(s)</span></div>
+      </div>
+      <div class="hint">提示：range(1, 5) 依次得到 1、2、3、4</div>
+    </div>
+    <div class="table">
+      <h2>执行记录</h2>
+      <div class="grid">
+        <div class="h">轮次</div><div class="h">i 的值</div><div class="h">s 的值</div>
+        <div class="c">第 1 轮</div><div class="c">1</div><div class="c">1</div>
+        <div class="c">第 2 轮</div><div class="c">2</div><div class="c">3</div>
+        <div class="c">第 3 轮</div><div class="c">3</div><div class="c">6</div>
+        <div class="c">第 4 轮</div><div class="c">4</div><div class="c"><span class="qmark">?</span></div>
+      </div>
+      <div class="note">最后一轮结束后，程序会输出 s。</div>
+    </div>
+  </div>
+</body>
+</html>
