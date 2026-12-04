@@ -12,7 +12,7 @@ function InlineText({ value }) {
     : <span key={index}>{part}</span>)
 }
 
-function InlineContent({ value }) {
+function InlineContent({ value, zoomImages = false }) {
   const pieces = []
   let cursor = 0
   let match
@@ -31,8 +31,15 @@ function InlineContent({ value }) {
     if (!SAFE_IMAGE_SRC.test(piece.src)) {
       return <span className="question-image-invalid" key={index}>[图片地址无效]</span>
     }
+    const image = <img src={piece.src} alt={piece.alt || ''} loading="lazy" decoding="async" />
     return <span className="question-image" key={index}>
-      <img src={piece.src} alt={piece.alt || ''} loading="lazy" decoding="async" />
+      {/* 作答页配图会被压小以免挤掉选项，这里给一个「看大图」的入口 */}
+      {zoomImages
+        ? <a className="question-image-zoom" href={piece.src} target="_blank" rel="noreferrer" title="点击查看大图">
+            {image}
+            <span className="question-image-zoom-hint">看大图</span>
+          </a>
+        : image}
       {piece.alt && <span className="question-image-caption">{piece.alt}</span>}
     </span>
   })
@@ -43,7 +50,7 @@ function InlineContent({ value }) {
  * fenced code blocks and `![alt](url)` images.
  * React escapes every text value; question content is never injected as HTML.
  */
-export default function RichQuestionText({ value = '', className = '', inline = false }) {
+export default function RichQuestionText({ value = '', className = '', inline = false, zoomImages = false }) {
   const source = String(value).replace(/\r\n?/g, '\n')
   const blocks = []
   const fence = /```([^\n`]*)\n([\s\S]*?)```/g
@@ -64,5 +71,5 @@ export default function RichQuestionText({ value = '', className = '', inline = 
         {block.language && <span className="question-code-language">{block.language}</span>}
         <pre><code>{block.value}</code></pre>
       </div>
-    : block.value && <span className="question-text-block" key={index}><InlineContent value={block.value} /></span>)}</div>
+    : block.value && <span className="question-text-block" key={index}><InlineContent value={block.value} zoomImages={zoomImages} /></span>)}</div>
 }

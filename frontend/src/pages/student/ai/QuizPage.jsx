@@ -200,7 +200,7 @@ export default function AIQuizPage() {
         <section className="aiq-workarea">
           <div className="aiq-question-heading"><span>第 {currentIndex + 1} 题</span><strong>{current?.type === 'choice' ? '选择题' : '编程题'}</strong>{current?.type === 'programming' && <em>{current.title}</em>}</div>
           {current?.type === 'choice' && <div className="aiq-card aiq-choice-card">
-            <RichQuestionText value={current.text} className="aiq-stem" />
+            <RichQuestionText value={current.text} className="aiq-stem" zoomImages />
             <div className="aiq-options">{['A', 'B', 'C', 'D'].map(option => <button key={option} type="button" disabled={locked || submitting} className={answers[current.item_id] === option ? 'selected' : ''} onClick={() => select(current.item_id, option)}><span className="aiq-option-letter">{option}</span><RichQuestionText value={current.options?.[option] || ''} /></button>)}</div>
           </div>}
           {current?.type === 'programming' && <ProgrammingWorkspace key={current.item_id} sessionId={sessionId} item={current} draft={drafts[current.item_id]} onDraftChange={updateDraft} />}

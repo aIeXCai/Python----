@@ -24,11 +24,18 @@
 .aiq-card { padding: 22px; border-radius: 14px; background: #fff; box-shadow: 0 8px 28px rgba(47,54,90,.1); }
 .aiq-card-title { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; color: #4f5667; font-weight: 800; }
 .aiq-card-title > span { margin-left: auto; color: #667eea; font-size: .78rem; }
-.aiq-stem { margin-bottom: 22px; font-size: 1rem; font-weight: 650; }
-.aiq-stem .question-image { width: fit-content; max-width: min(100%, 760px); margin: 12px auto; }
-.aiq-stem .question-image img { max-height: 380px; }
-.aiq-options { display: grid; gap: 11px; }
-.aiq-options > button { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: start; gap: 12px; width: 100%; padding: 14px; border: 2px solid #e4e7ef; border-radius: 11px; background: #fff; color: #343947; text-align: left; cursor: pointer; }
+.aiq-stem { margin-bottom: 12px; font-size: 1rem; font-weight: 650; }
+/* 题干配图：统一收进横长方形画框（宽至多 1000px，高至多 240px），
+   所有题图尺寸一致，既不缩成小方块也不把选项挤出屏幕 */
+.aiq-stem .question-image { width: 100%; max-width: 1000px; margin: 8px auto; text-align: center; }
+.aiq-stem .question-image img { max-width: 100%; max-height: var(--question-image-max-height, 240px); margin: 0 auto; }
+.aiq-options { display: grid; gap: 8px; }
+/* 矮屏（1366×768 / 1280×800 一类）：配图再压一档，保证 A–D 与题干同屏 */
+@media (max-height: 760px) {
+  .aiq-stem .question-image img { max-height: 200px; }
+  .aiq-stem { margin-bottom: 10px; }
+}
+.aiq-options > button { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: start; gap: 12px; width: 100%; padding: 10px 14px; border: 2px solid #e4e7ef; border-radius: 11px; background: #fff; color: #343947; text-align: left; cursor: pointer; }
 .aiq-options > button:hover { border-color: #9da8ec; }
 .aiq-options > button.selected { border-color: #667eea; background: #f0f2ff; }
 .aiq-option-letter { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #eceef3; font-weight: 850; }

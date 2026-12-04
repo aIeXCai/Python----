@@ -39,6 +39,59 @@
   text-align: center;
 }
 
+/* 作答视图：题干配图统一收进一个横长方形画框，所有题图尺寸一致，
+   既能跟选项同屏，又不至于缩成小方块；想看细节点图开大图 */
+.question-media-compact .question-image {
+  width: 100%;
+  max-width: 1000px;
+  margin: 8px auto;
+  text-align: center;
+}
+
+.question-media-compact .question-image img {
+  max-width: 100%;
+  max-height: var(--question-image-max-height, 240px);
+  margin: 0 auto;
+}
+
+/* 矮屏（1366×768 / 1280×800 一类）再收一档，保证 A–D 与题干同屏 */
+@media (max-height: 760px) {
+  .question-media-compact .question-image img {
+    max-height: 200px;
+  }
+}
+
+.question-image-zoom {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  cursor: zoom-in;
+}
+
+.question-image-zoom-hint {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(23, 32, 51, .72);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.6;
+  pointer-events: none;
+}
+
+.question-image-zoom:hover .question-image-zoom-hint,
+.question-image-zoom:focus-visible .question-image-zoom-hint {
+  background: rgba(23, 32, 51, .9);
+}
+
+.question-image-zoom:focus-visible {
+  outline: 2px solid #667eea;
+  outline-offset: 2px;
+}
+
 .question-image-invalid {
   color: #a32d2d;
   font-size: 12px;

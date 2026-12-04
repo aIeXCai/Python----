@@ -1155,7 +1155,7 @@ export default function QuizPage() {
                     {item.score ? ` · ${item.score} 分` : ''}
                   </p>
                 )}
-                <div style={{ position: 'relative', fontSize: fontSize ? `${fontSize}px` : '0.95rem', color: '#333', lineHeight: 1.7, marginBottom: 20, fontFamily: fx.font || undefined }}>
+                <div className="question-media-compact" style={{ position: 'relative', fontSize: fontSize ? `${fontSize}px` : '0.95rem', color: '#333', lineHeight: 1.7, marginBottom: 20, fontFamily: fx.font || undefined }}>
                   {hexId !== 'progress_fog' && <span style={{
                     fontWeight: 700,
                     marginRight: 8,
@@ -1170,7 +1170,7 @@ export default function QuizPage() {
                       }
                       : null),
                   }}>Q{item.position || subIndex + 1}.</span>}
-                  <RichQuestionText value={textOf(item) || ''} inline />
+                  <RichQuestionText value={textOf(item) || ''} inline zoomImages />
                   {hexId === 'ink_blot' && fx.ink && (
                     <span
                       className="hex-ink"

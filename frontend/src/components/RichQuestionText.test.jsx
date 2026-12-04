@@ -47,4 +47,22 @@ describe('RichQuestionText', () => {
     const { container } = render(<RichQuestionText value={'题干'} inline />)
     expect(container.firstChild.className).toContain('question-rich-text-inline')
   })
+
+  it('zoomImages 时把配图包成新窗口可打开的大图链接', () => {
+    const { container } = render(
+      <RichQuestionText value={'![流程图](/media/quiz-images/p.png)'} zoomImages />,
+    )
+    const link = container.querySelector('.question-image-zoom')
+    expect(link).not.toBeNull()
+    expect(link.getAttribute('href')).toBe('/media/quiz-images/p.png')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.querySelector('img').getAttribute('src')).toBe('/media/quiz-images/p.png')
+    expect(link.textContent).toContain('看大图')
+  })
+
+  it('默认不包链接，避免出现在按钮等不可嵌套链接的位置', () => {
+    const { container } = render(<RichQuestionText value={'![流程图](/media/quiz-images/p.png)'} />)
+    expect(container.querySelector('.question-image-zoom')).toBeNull()
+    expect(container.querySelector('.question-image img')).not.toBeNull()
+  })
 })
