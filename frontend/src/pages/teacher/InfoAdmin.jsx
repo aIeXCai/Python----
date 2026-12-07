@@ -128,9 +128,21 @@ export default function InfoAdmin() {
 
   const handleCreateBigUnit = async e => {
     e.preventDefault()
+    // 弹窗只收「名称」一个输入框（绑 display_name），后端却要求 name 必填，
+    // 这里像 handleSaveSection 一样用名称兜底，否则会报 "name 不能为空"。
+    const displayName = (unitForm.display_name || '').trim()
+    if (!displayName) {
+      setUnitMsg({ type: 'error', text: '请填写大单元名称' })
+      return
+    }
     const res = await fetch(`${API}/admin/info/units/`, {
       method: 'POST', headers,
-      body: JSON.stringify({ ...unitForm, order: bigUnits.length + 1 })
+      body: JSON.stringify({
+        name: displayName,
+        display_name: displayName,
+        grade: unitForm.grade,
+        order: bigUnits.length + 1,
+      })
     })
     const data = await res.json()
     if (res.ok) {
