@@ -13,6 +13,7 @@
 from .operation_grading import (
     KIND_CHOICE,
     KIND_CHOICE_MATCH,
+    KIND_HTML_PROGRAMMING,
     KIND_MATCH,
     KIND_ORDER,
     KIND_SINGLE_CHOICE,
@@ -97,12 +98,39 @@ def _order_rows(item, answer):
     return rows
 
 
+def _html_rows(item, answer):
+    """HTML 编程题的逐空对照：一空一行，附未命中原因。
+
+    实际值和判定都在上传时算好并写进了摘要，这里只做展示整理，
+    不回读学生文件，所以教师翻历史答卷也不会去解压二进制。
+    """
+    rows = answer.get('blanks') if isinstance(answer, dict) else None
+    by_blank = {
+        row.get('blank_id'): row for row in (rows or []) if isinstance(row, dict)
+    }
+    result = []
+    for rule in item.get('blanks') or []:
+        hit = by_blank.get(rule.get('blank_id')) or {}
+        ok = bool(hit.get('ok'))
+        result.append({
+            'label': f"{rule.get('marker', '')} {rule.get('label') or ''}".strip(),
+            'your': (hit.get('actual') or '').strip() or EMPTY,
+            'correct': (rule.get('expected') or '').strip() or EMPTY,
+            'ok': ok,
+            'picked': True,
+            # 只有没命中的空才需要给原因，命中的空不必解释
+            'reason': '' if ok else (hit.get('reason') or ''),
+        })
+    return result
+
+
 ROW_BUILDERS = {
     KIND_CHOICE: _choice_rows,
     KIND_SINGLE_CHOICE: _choice_rows,
     KIND_MATCH: _match_rows,
     KIND_CHOICE_MATCH: _choice_match_rows,
     KIND_ORDER: _order_rows,
+    KIND_HTML_PROGRAMMING: _html_rows,
 }
 
 

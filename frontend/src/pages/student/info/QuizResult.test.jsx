@@ -155,6 +155,38 @@ describe('QuizResult 错题解析', () => {
     expect(screen.queryByText(/全对/)).not.toBeInTheDocument()
   })
 
+  it('HTML 编程题整题做对也要展示，学生照每空答案核对', async () => {
+    const htmlReview = {
+      item_id: 'html-1',
+      position: 6,
+      kind: 'html_programming',
+      text: '走近中国非遗（综合）',
+      points: 10,
+      earned: 10,
+      ratio: 1,
+      is_correct: true,
+      explanation: '',
+      explanation_hidden: true,
+      rows: [
+        { label: '① 标签页标题', your: '走近中国非遗', correct: '走近中国非遗', ok: true, picked: true },
+        { label: '③ 剪纸图片路径', your: 'images/jianzhi.svg', correct: 'images/jianzhi.svg', ok: true, picked: true },
+      ],
+    }
+    mockGetResult.mockResolvedValue({
+      ...base,
+      score: 100,
+      correct_count: 1,
+      total_count: 1,
+      question_reviews: [htmlReview],
+    })
+    render(<QuizResult />)
+
+    expect(await screen.findByText('题目解析')).toBeInTheDocument()
+    expect(screen.getByText(/HTML 编程题附每空对照/)).toBeInTheDocument()
+    expect(screen.getByTestId('review-item-6')).toBeInTheDocument()
+    expect(screen.getByText('images/jianzhi.svg')).toBeInTheDocument()
+  })
+
   it('says so when nothing is wrong', async () => {
     mockGetResult.mockResolvedValue({
       ...base,

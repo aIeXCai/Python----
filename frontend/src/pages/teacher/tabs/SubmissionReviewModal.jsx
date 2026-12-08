@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react'
-import { Loader, X } from 'lucide-react'
+import { Download, Loader, X } from 'lucide-react'
 import ReviewGroupCard from '../../../components/ReviewGroupCard.jsx'
 import groupReviews from '../../../components/reviewGroups.js'
-import { getAdminSubmissionReview } from '../../../api/info.js'
+import { downloadInfoSubmissionHtmlFile, getAdminSubmissionReview } from '../../../api/info.js'
 
 /**
  * 教师端「看答卷」：展示某位学生某次提交的逐题解析。
  *
  * 结构与学生在成绩页看到的完全一致（同一份 build_question_reviews），
- * 老师据此可以直接对着小项讲评。
+ * 老师据此可以直接对着小项讲评。HTML 编程题额外提供原件下载，
+ * 方便当面打开学生交的网页核对效果。
  */
 export default function SubmissionReviewModal({ attemptId, studentName, onClose }) {
   const [state, setState] = useState({ loading: true, data: null, error: '' })
+  const [downloading, setDownloading] = useState('')
+  const [downloadError, setDownloadError] = useState('')
 
   useEffect(() => {
     let alive = true
@@ -32,6 +35,29 @@ export default function SubmissionReviewModal({ attemptId, studentName, onClose 
   const reviews = data?.question_reviews || []
   const maxPoints = Number(data?.max_points) || 0
   const points = Number(data?.points) || 0
+  const htmlReviews = reviews.filter(review => review.kind === 'html_programming')
+
+  const downloadOriginal = async (review) => {
+    setDownloading(review.item_id)
+    setDownloadError('')
+    try {
+      const blob = await downloadInfoSubmissionHtmlFile(attemptId, review.item_id)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      // 学生可能改名，优先用存档里的原始文件名
+      const saved = review.user_answer?.filename || `第${review.position}题.html`
+      link.download = saved
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000)
+    } catch (err) {
+      setDownloadError(err?.message || '下载原件失败')
+    } finally {
+      setDownloading('')
+    }
+  }
 
   return (
     <div
@@ -105,6 +131,38 @@ export default function SubmissionReviewModal({ attemptId, studentName, onClose 
           )}
           {!loading && !error && reviews.length === 0 && (
             <p style={{ textAlign: 'center', color: '#7a8596', fontSize: 13 }}>这份答卷没有可展示的题目。</p>
+          )}
+          {!loading && !error && htmlReviews.length > 0 && (
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+              padding: '10px 12px', marginBottom: 12, borderRadius: 10,
+              background: '#fff', border: '1px solid #e2e6ee',
+            }}>
+              <span style={{ fontSize: 12, color: '#7a8596' }}>HTML 原件</span>
+              {htmlReviews.map(review => (
+                <button
+                  key={review.item_id}
+                  type="button"
+                  onClick={() => downloadOriginal(review)}
+                  disabled={downloading === review.item_id}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: 5,
+                    padding: '5px 10px', borderRadius: 7, cursor: 'pointer',
+                    border: '1px solid #0f6e56', background: '#f2faf7',
+                    color: '#0f6e56', fontSize: 12, fontWeight: 700,
+                    opacity: downloading === review.item_id ? 0.6 : 1,
+                  }}
+                >
+                  {downloading === review.item_id
+                    ? <Loader size={12} className="spin" />
+                    : <Download size={12} />}
+                  第 {review.position} 题
+                </button>
+              ))}
+              {downloadError && (
+                <span style={{ fontSize: 12, color: '#b42318' }}>{downloadError}</span>
+              )}
+            </div>
           )}
           {!loading && !error && groupReviews(reviews).map(group => (
             <ReviewGroupCard key={group.key} group={group} mode="teacher" />

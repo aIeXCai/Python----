@@ -4,6 +4,7 @@ from .views_student import (
     QuizListView, QuizDetailView,
     QuizAttemptView, QuizAttemptAnswersView, QuizAttemptSubmitView,
     LegacyQuizSubmitView, QuizResultView,
+    QuizHtmlFileUploadView, QuizHtmlMaterialView,
     HexDrawView, HexStateView, HexSkipView, HexActionView, HexOptInView, HexShuffleView,
     HexTimeStopView,
 )
@@ -14,6 +15,15 @@ urlpatterns = [
     path('quizzes/<int:pk>/attempt/', QuizAttemptView.as_view(), name='info-quiz-attempt'),
     path('quizzes/<int:pk>/attempt/answers/', QuizAttemptAnswersView.as_view(), name='info-quiz-attempt-answers'),
     path('quizzes/<int:pk>/attempt/submit/', QuizAttemptSubmitView.as_view(), name='info-quiz-attempt-submit'),
+    # HTML 编程题：上传单个 HTML 文件 / 取模板与备用素材包
+    path(
+        'quizzes/<int:pk>/attempt/html-files/<str:item_id>/',
+        QuizHtmlFileUploadView.as_view(), name='info-quiz-html-file-upload',
+    ),
+    path(
+        'quizzes/<int:pk>/attempt/html-files/<str:item_id>/materials/<str:asset>/',
+        QuizHtmlMaterialView.as_view(), name='info-quiz-html-material',
+    ),
     path('quizzes/<int:pk>/hex/opt-in/', HexOptInView.as_view(), name='info-quiz-hex-opt-in'),
     path('quizzes/<int:pk>/hex/draw/', HexDrawView.as_view(), name='info-quiz-hex-draw'),
     path('quizzes/<int:pk>/hex/state/', HexStateView.as_view(), name='info-quiz-hex-state'),

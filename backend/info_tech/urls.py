@@ -6,7 +6,7 @@ from .views import (
     QuestionImportView,
     OperationQuestionListView, OperationQuestionCreateView,
     OperationQuestionUpdateView, OperationQuestionDeleteView,
-    OperationQuestionImportView,
+    OperationQuestionImportView, OperationHtmlTemplateInspectView,
     OperationScenarioListView, OperationScenarioCreateView,
     OperationScenarioUpdateView, OperationScenarioDeleteView,
     QuizSessionListView, QuizSessionCreateView,
@@ -15,6 +15,7 @@ from .views import (
     QuizStatsOverviewView, QuizStatsSessionView,
     QuizStatsSessionDetailView, QuizStatsGradeView,
     QuizStatsSubmissionsView, QuizSubmissionReviewView,
+    QuizHtmlSubmissionFileView,
     HexCatalogView,
 )
 from .views_upload import QuestionImageUploadView
@@ -45,6 +46,8 @@ urlpatterns = [
     path('admin/info/operation-questions/<int:pk>/', OperationQuestionUpdateView.as_view(), name='info-operation-questions-update'),
     path('admin/info/operation-questions/<int:pk>/delete/', OperationQuestionDeleteView.as_view(), name='info-operation-questions-delete'),
     path('admin/info/operation-questions/import/', OperationQuestionImportView.as_view(), name='info-operation-questions-import'),
+    # HTML 编程题：上传模板后先识别空位，再逐空填答案
+    path('admin/info/operation-questions/html/inspect/', OperationHtmlTemplateInspectView.as_view(), name='info-operation-questions-html-inspect'),
 
     # Operation scenario（场景 / 大题包）
     path('admin/info/operation-scenarios/', OperationScenarioListView.as_view(), name='info-operation-scenarios-list'),
@@ -73,6 +76,8 @@ urlpatterns = [
     path('admin/info/stats/sessions/', QuizStatsSessionView.as_view(), name='info-stats-sessions'),
     path('admin/info/stats/sessions/<int:pk>/', QuizStatsSessionDetailView.as_view(), name='info-stats-session-detail'),
     path('admin/info/submissions/<int:pk>/review/', QuizSubmissionReviewView.as_view(), name='info-submission-review'),
+    # 教师下载某次作答上传的 HTML 原件
+    path('admin/info/submissions/<int:pk>/html-files/<str:item_id>/', QuizHtmlSubmissionFileView.as_view(), name='info-submission-html-file'),
     path('admin/info/stats/grade/<str:grade>/', QuizStatsGradeView.as_view(), name='info-stats-grade'),
 
     # 教师端答题分析（与 AI 课共用响应结构）

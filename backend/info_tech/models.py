@@ -91,23 +91,27 @@ class OperationScenario(models.Model):
 
 
 class OperationQuestion(models.Model):
-    """操作题（单选 / 连线 / 匹配 / 排序）。结构与判分口径见 docs/prd/quiz-snapshot-v2.md。"""
+    """操作题（单选 / 连线 / 匹配 / 排序 / HTML 编程）。结构与判分口径见 docs/prd/quiz-snapshot-v2.md。"""
 
     KIND_SINGLE_CHOICE = 'single_choice'    # 单选：四选一，场景包内的热身小题
     KIND_MATCH = 'match'              # 连线：左项 ↔ 右项
     KIND_CHOICE_MATCH = 'choice_match'  # 匹配：每空选一个选项
     KIND_ORDER = 'order'              # 排序：把打乱的步骤排回正确顺序
+    # HTML 编程：学生本地改模板文件、只上传 HTML，服务端按编号空位判分（PRD 2026-12-08）
+    KIND_HTML_PROGRAMMING = 'html_programming'
     KIND_CHOICES = [
         (KIND_SINGLE_CHOICE, '单选题'),
         (KIND_MATCH, '连线题'),
         (KIND_CHOICE_MATCH, '匹配题'),
         (KIND_ORDER, '排序题'),
+        (KIND_HTML_PROGRAMMING, 'HTML 编程题'),
     ]
     DEFAULT_SCORE = {
         KIND_SINGLE_CHOICE: 2,
         KIND_MATCH: 4,
         KIND_CHOICE_MATCH: 3,
         KIND_ORDER: 2,
+        KIND_HTML_PROGRAMMING: 6,
     }
 
     unit        = models.ForeignKey(Unit, on_delete=models.CASCADE, related_name='operation_questions')
@@ -123,6 +127,12 @@ class OperationQuestion(models.Model):
     answer_json  = models.JSONField('正确答案')          # 作者态：下标形式，见契约文档
     score       = models.PositiveSmallIntegerField('分值', default=4)
     explanation = models.TextField('答案解析', blank=True)
+    # HTML 编程题：指向当前生效的模板版本。其它题型恒为 NULL。
+    # 删除版本时置空而不是删题——历史快照仍按它自己记录的版本 ID 取原件。
+    html_revision = models.ForeignKey(
+        'HtmlProgrammingRevision', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='current_for', verbose_name='当前 HTML 版本',
+    )
     created_at  = models.DateTimeField(auto_now_add=True)
     updated_at  = models.DateTimeField(auto_now=True)
 
@@ -137,7 +147,7 @@ class OperationQuestion(models.Model):
 
     @property
     def subitem_count(self):
-        """小项数：连线对数 / 填空数 / 排序位置数 / 单选 1 项。前端展示和判分都用它。"""
+        """小项数：连线对数 / 填空数 / 排序位置数 / HTML 空位数 / 单选 1 项。"""
         payload = self.payload_json or {}
         answer = self.answer_json or {}
         if self.kind == self.KIND_SINGLE_CHOICE:
@@ -148,6 +158,9 @@ class OperationQuestion(models.Model):
             return len(payload.get('groups') or [])
         if self.kind == self.KIND_ORDER:
             return len(payload.get('steps') or [])
+        if self.kind == self.KIND_HTML_PROGRAMMING:
+            revision = self.html_revision
+            return len(revision.rules_json or []) if revision else 0
         return 0
 
 
@@ -337,6 +350,80 @@ class HexRedrawCoupon(models.Model):
             models.UniqueConstraint(fields=['user', 'session'], name='info_hex_coupon_once_per_session'),
         ]
         indexes = [models.Index(fields=['user', 'consumed_at'], name='info_hex_coupon_available')]
+
+
+class HtmlProgrammingRevision(models.Model):
+    """HTML 编程题的一次模板版本（PRD 2026-12-08）。
+
+    与题目解耦：只记 `question_id` 整数、不建外键，所以题库删题不会连带销毁原件，
+    历史快照按自己记录的 `revision_id` 仍能取到当时的模板和判分规则。
+    """
+
+    question_id       = models.PositiveIntegerField('所属操作题', db_index=True)
+    version           = models.PositiveIntegerField('版本号', default=1)
+    template_name     = models.CharField('模板文件名', max_length=200)
+    template_bytes    = models.BinaryField('模板内容')
+    template_sha256   = models.CharField('模板摘要', max_length=64)
+    # 备用素材包：只在需要图片等本地素材时提供，老师课前一般直接下发文件夹。
+    asset_zip_name    = models.CharField('素材包文件名', max_length=200, blank=True, default='')
+    asset_zip_bytes   = models.BinaryField('素材包内容', null=True, blank=True)
+    asset_zip_sha256  = models.CharField('素材包摘要', max_length=64, blank=True, default='')
+    desktop_folder    = models.CharField('桌面文件夹名', max_length=200, blank=True, default='')
+    open_hint         = models.TextField('打开路径说明', blank=True, default='')
+    # 相对于模板所在目录的资源清单，如 ["images/student.jpg"]，路径比较的白名单
+    assets            = models.JSONField('素材清单', default=list, blank=True)
+    # 编译后的逐空规则，见 html_grading.compile_template
+    rules_json        = models.JSONField('逐空规则', default=list)
+    rules_version     = models.CharField('规则版本', max_length=40, default='html5lib-1')
+    created_at        = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'HTML 模板版本'
+        verbose_name_plural = 'HTML 模板版本'
+        ordering = ['question_id', '-version']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['question_id', 'version'], name='info_html_revision_unique',
+            ),
+        ]
+
+    def __str__(self):
+        return f'题 {self.question_id} · v{self.version} · {self.template_name}'
+
+    @property
+    def blank_count(self):
+        return len(self.rules_json or [])
+
+
+class HtmlQuizUpload(models.Model):
+    """一次作答里某道 HTML 题当前有效的文件（PRD 2026-12-08）。
+
+    每次上传覆盖同一行并递增 `version`，旧内容不保留——学生只可能交一份有效答案。
+    原始字节单独存放，`QuizSubmission.answers_json` 里只留摘要，判分和答题分析
+    因此不需要加载二进制附件。
+    """
+
+    attempt     = models.ForeignKey(
+        QuizSubmission, on_delete=models.CASCADE, related_name='html_uploads',
+    )
+    item_id     = models.CharField('快照题目标识', max_length=64, db_index=True)
+    revision_id = models.PositiveIntegerField('模板版本', null=True, blank=True)
+    file_bytes  = models.BinaryField('文件内容')
+    filename    = models.CharField('文件名', max_length=200)
+    sha256      = models.CharField('文件摘要', max_length=64)
+    version     = models.PositiveIntegerField('文件版本', default=1)
+    saved_at    = models.DateTimeField('保存时间', default=timezone.now)
+
+    class Meta:
+        verbose_name = 'HTML 作答文件'
+        verbose_name_plural = 'HTML 作答文件'
+        ordering = ['-saved_at']
+        constraints = [
+            models.UniqueConstraint(fields=['attempt', 'item_id'], name='info_html_upload_unique'),
+        ]
+
+    def __str__(self):
+        return f'{self.attempt_id} · {self.item_id} · v{self.version} · {self.filename}'
 
 
 class HexEvent(models.Model):

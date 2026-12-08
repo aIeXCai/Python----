@@ -250,17 +250,24 @@ export default function QuizResult() {
           )}
         </div>
 
-        {/* 错题解析：只列做错的题，同一场景的错题合成一张卡 */}
+        {/* 题目解析：错题全列，HTML 编程题无论对错都列（学生要照着每空把答案填回文件） */}
         {result.legacy_record && !result.analysis_available && (
           <div style={{ marginBottom: 24, padding: '14px 16px', background: '#fff8e1', borderRadius: 8, color: '#8a6300' }}>
             这是一条历史成绩，题库内容已变化，逐题解析无法可靠还原。
           </div>
         )}
         {(() => {
-          const wrongReviews = reviews.filter(review => !review.is_correct)
+          // HTML 题按空给分，做对了也看不到自己每空对不对，所以整题全对时也要展示
+          const htmlReviews = reviews.filter(review => review.kind === 'html_programming')
+          const wrongReviews = reviews.filter(
+            review => !review.is_correct && review.kind !== 'html_programming',
+          )
+          const listedReviews = [...wrongReviews, ...htmlReviews].sort(
+            (a, b) => (Number(a.position) || 0) - (Number(b.position) || 0),
+          )
           // 海克斯的各种"救回来的题"仍按题号挂回对应小题，避免合并卡片后提示丢失
           const hexById = new Map((question_results || []).map(row => [row.question_id, row]))
-          const withNotes = wrongReviews.map(review => {
+          const withNotes = listedReviews.map(review => {
             const flag = hexById.get(review.item_id)
             if (!flag) return review
             const notes = []
@@ -288,9 +295,13 @@ export default function QuizResult() {
           return (
             <div style={{ marginBottom: 24 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-                <h3 style={{ margin: 0, fontSize: '1rem', color: '#333' }}>错题解析</h3>
+                <h3 style={{ margin: 0, fontSize: '1rem', color: '#333' }}>
+                  {htmlReviews.length ? '题目解析' : '错题解析'}
+                </h3>
                 <span style={{ fontSize: 12, color: '#888' }}>
-                  共 {withNotes.length} 道错题，按场景归类；操作题按小项给分，连线一对、匹配一空、排序一位各算一项
+                  共 {wrongReviews.length} 道错题
+                  {htmlReviews.length ? `；HTML 编程题附每空对照（共 ${htmlReviews.length} 道）` : ''}
+                  ，按场景归类；操作题按小项给分，连线一对、匹配一空、排序一位各算一项
                 </span>
               </div>
               {groups.map(group => (

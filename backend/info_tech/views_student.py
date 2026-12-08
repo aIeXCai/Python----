@@ -9,6 +9,9 @@ from .hex_services import (
 from .hex_cards import SWAP_CARDS
 from .hex_actions import toggle_time_stop, use_interactive_hex
 from .hex_swaps import shuffle_current_question
+from .html_uploads import (
+    attachment_response, save_html_upload, student_material,
+)
 from .models import Question, QuizSession, QuizSubmission
 from .permissions import IsStudent
 from .quiz_services import (
@@ -18,6 +21,7 @@ from .quiz_services import (
     _remaining_seconds,
     attempt_student_payload,
     get_current_attempt,
+    student_answers,
     save_answers,
     start_or_resume_attempt,
     submit_attempt,
@@ -175,7 +179,7 @@ class QuizAttemptAnswersView(APIView):
                 'attempt_id': attempt.pk,
                 'status': attempt.status,
                 'revision': attempt.answer_revision,
-                'saved_answers': attempt.answers,
+                'saved_answers': student_answers(attempt),
                 'server_time': now,
                 'deadline_at': attempt.deadline_at,
                 'remaining_seconds': _remaining_seconds(attempt, now),
@@ -274,7 +278,7 @@ class HexDrawView(APIView):
             # 换卡时反向同理——换掉题海无边会把追加的题撤掉，前端也得跟着回滚。
             payload.update(
                 questions=student_snapshot_questions(attempt.snapshot_json),
-                saved_answers=attempt.answers,
+                saved_answers=student_answers(attempt),
             )
         return Response(payload, status=201 if created else 200)
 
@@ -371,7 +375,7 @@ class HexShuffleView(APIView):
         if result.get('replaced'):
             payload.update(
                 questions=student_snapshot_questions(attempt.snapshot_json),
-                saved_answers=attempt.answers,
+                saved_answers=student_answers(attempt),
             )
         return Response(payload)
 
@@ -423,7 +427,7 @@ class HexActionView(APIView):
         if attempt.hex_card in SWAP_CARDS:
             payload.update(
                 questions=student_snapshot_questions(attempt.snapshot_json),
-                saved_answers=attempt.answers,
+                saved_answers=student_answers(attempt),
             )
         return Response(payload)
 
@@ -436,6 +440,51 @@ class LegacyQuizSubmitView(APIView):
             'error': '小测接口已升级，请刷新页面后重新进入',
             'code': 'quiz_api_upgraded',
         }, status=410)
+
+
+class QuizHtmlFileUploadView(APIView):
+    """POST /api/info/quizzes/<pk>/attempt/html-files/<item_id>/ 上传 HTML 文件。
+
+    只负责保存与判分，不改变作答状态：整卷仍走原来的交卷按钮。
+    """
+    permission_classes = [IsStudent]
+
+    def post(self, request, pk, item_id):
+        try:
+            attempt_id = int(request.data.get('attempt_id') or 0)
+            expected_version = int(request.data.get('expected_file_version') or 0)
+        except (TypeError, ValueError):
+            return Response(
+                {'error': '请求参数格式不正确', 'code': 'invalid_request'}, status=400,
+            )
+        try:
+            payload = save_html_upload(
+                request.user, pk, item_id,
+                attempt_id=attempt_id,
+                expected_version=expected_version,
+                uploaded_file=request.FILES.get('file'),
+            )
+        except QuizServiceError as exc:
+            return quiz_error_response(exc)
+        return Response(payload)
+
+
+class QuizHtmlMaterialView(APIView):
+    """GET .../html-files/<item_id>/materials/<asset>/ 取模板或备用素材包。
+
+    材料按快照固化的版本 ID 取：题库事后换模板，已开考的学生仍拿到当时那份。
+    """
+    permission_classes = [IsStudent]
+
+    def get(self, request, pk, item_id, asset):
+        try:
+            name, data, content_type = student_material(
+                request.user, pk, item_id, asset,
+                attempt_id=request.query_params.get('attempt_id'),
+            )
+        except QuizServiceError as exc:
+            return quiz_error_response(exc)
+        return attachment_response(name, data, content_type)
 
 
 def _legacy_result_payload(attempt):

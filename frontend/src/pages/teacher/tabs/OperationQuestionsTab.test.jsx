@@ -12,6 +12,7 @@ vi.mock('lucide-react', () => ({
   ChevronDown: () => <span>down</span>,
   ChevronUp: () => <span>up</span>,
   CircleDot: () => <span>dot</span>,
+  Code2: () => <span>code</span>,
   Edit2: () => <span>edit</span>,
   FileText: () => <span>file</span>,
   Layers: () => <span>layers</span>,
@@ -19,6 +20,7 @@ vi.mock('lucide-react', () => ({
   Loader: () => <span>loader</span>,
   Plus: () => <span>plus</span>,
   Trash2: () => <span>trash</span>,
+  Upload: () => <span>upload</span>,
   X: () => <span>x</span>,
   ImagePlus: () => <span>image</span>,
 }))
@@ -34,6 +36,9 @@ vi.mock('../../../api/info.js', () => ({
   createOperationScenario: vi.fn(),
   updateOperationScenario: vi.fn(),
   deleteOperationScenario: vi.fn(),
+  inspectHtmlTemplate: vi.fn(),
+  createHtmlProgrammingQuestion: vi.fn(),
+  updateHtmlProgrammingQuestion: vi.fn(),
 }))
 
 import OperationQuestionsTab from './OperationQuestionsTab.jsx'

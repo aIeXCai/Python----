@@ -12,6 +12,8 @@ import {
   startInfoQuizAttempt,
   submitInfoQuizAttempt,
   toggleInfoQuizHexTimeStop,
+  uploadInfoQuizHtmlFile,
+  fetchInfoQuizHtmlMaterial,
   // 它只是发请求的普通函数，`use` 前缀会被 eslint 误判成 Hook，导入时改名
   useInfoQuizHex as submitHexAction,
 } from '../../../api/info.js'
@@ -23,6 +25,7 @@ import HexCardDetails from './HexCardDetails.jsx'
 import HexEffects from './HexEffects.jsx'
 import QuizHexActions from './QuizHexActions.jsx'
 import OperationAnswer from './operation/OperationAnswer.jsx'
+import HtmlProgrammingQuestion from './operation/HtmlProgrammingQuestion.jsx'
 import ScenarioBanner from './operation/ScenarioBanner.jsx'
 import { KIND_LABEL, answeredCount, buildPages, isAnswered, isChoiceKind, pageIndexOf } from './operation/answers.js'
 import {
@@ -125,6 +128,8 @@ export default function QuizPage() {
   const [skipBusy, setSkipBusy] = useState(false)
   const [backupAnswers, setBackupAnswers] = useState({})
   const [backupTarget, setBackupTarget] = useState(null)
+  // HTML 编程题的上传状态：{ [item_id]: { status, error } }
+  const [htmlUploads, setHtmlUploads] = useState({})
   const [betDraft, setBetDraft] = useState([])
   const [betCandidates, setBetCandidates] = useState([])
   const [interaction, setInteraction] = useState({})
@@ -142,6 +147,8 @@ export default function QuizPage() {
   const [shuffleNotice, setShuffleNotice] = useState('')
 
   const answersRef = useRef({})
+  // 在途上传：交卷前要等它们落地，否则刚传的文件会被"未作答"结算
+  const htmlUploadsRef = useRef({})
   const backupAnswersRef = useRef({})
   const hexActionRef = useRef(null)
   const revisionRef = useRef(0)
@@ -246,6 +253,12 @@ export default function QuizPage() {
     return saveChainRef.current
   }, [sessionId])
 
+  /** 交卷前等在途上传落地；失败的不阻塞交卷，按服务端已保存的版本结算。 */
+  const waitForHtmlUploads = useCallback(async () => {
+    const tasks = Object.values(htmlUploadsRef.current).filter(Boolean)
+    if (tasks.length) await Promise.allSettled(tasks)
+  }, [])
+
   const doSubmit = useCallback(async (auto = false) => {
     if (submitting || !attemptIdRef.current) return
     if (!auto) {
@@ -259,6 +272,8 @@ export default function QuizPage() {
     setSubmitting(true)
     setError('')
     await hexActionRef.current
+    // 先把在途的 HTML 上传等到落地，再交卷：否则刚传的文件会被当成未作答
+    await waitForHtmlUploads()
     await persistAnswers(answersRef.current)
     try {
       await submitInfoQuizAttempt(sessionId, {
@@ -282,7 +297,7 @@ export default function QuizPage() {
       setSubmitting(false)
       autoSubmittedRef.current = false
     }
-  }, [drawnHexId, hexParams.delay, navigate, persistAnswers, questions, sessionId, setBlocked, skipPositions, submitting])
+  }, [drawnHexId, hexParams.delay, navigate, persistAnswers, questions, sessionId, setBlocked, skipPositions, submitting, waitForHtmlUploads])
 
   const restoreHexState = useCallback((hex) => {
     const effects = hex?.effects || {}
@@ -815,6 +830,88 @@ export default function QuizPage() {
     }
   }
 
+  /**
+   * HTML 编程题上传。
+   *
+   * 上传和普通答案保存是两条独立通道：这里不调用 scheduleAnswerSave，
+   * 服务端会把摘要并进 answers_json，前端只需要把公开摘要存回本地。
+   * 上传中不阻塞其它题作答，但交卷会等所有在途上传落地。
+   */
+  const handleHtmlUpload = useCallback(async (item, file) => {
+    const attempt = attemptIdRef.current
+    if (!attempt || !item || submitting) return
+    const itemKey = item.id
+    const saved = answersRef.current[itemKey]
+    const expectedVersion = Number(saved?.file_version || 0)
+
+    setHtmlUploads(prev => ({ ...prev, [itemKey]: { status: 'uploading', error: '' } }))
+    const task = (async () => {
+      try {
+        const data = await uploadInfoQuizHtmlFile(sessionId, itemKey, {
+          attemptId: attempt,
+          expectedVersion,
+          file,
+        })
+        const nextFile = {
+          filename: data.file?.filename || file.name,
+          file_version: data.file?.version || expectedVersion + 1,
+          saved_at: data.file?.saved_at || new Date().toISOString(),
+        }
+        const nextAnswers = { ...answersRef.current, [itemKey]: nextFile }
+        answersRef.current = nextAnswers
+        setAnswers(nextAnswers)
+        // 服务端已确认，摘要就是最新状态，不需要再走一次答案保存
+        lastSavedRef.current = answerKey(nextAnswers, backupAnswersRef.current)
+        setHtmlUploads(prev => ({ ...prev, [itemKey]: { status: 'saved', error: '' } }))
+      } catch (err) {
+        if (err?.code === 'file_version_conflict') {
+          // 版本被别人（另一个标签页）顶掉了：重新拉一次作答，把最新版本取回来
+          try {
+            const fresh = await startInfoQuizAttempt(sessionId)
+            if (fresh?.saved_answers) {
+              const merged = { ...answersRef.current, ...fresh.saved_answers }
+              answersRef.current = merged
+              setAnswers(merged)
+              revisionRef.current = fresh.revision ?? revisionRef.current
+            }
+          } catch { /* 拉取失败就只提示重试，不影响已保存的版本 */ }
+        }
+        setHtmlUploads(prev => ({
+          ...prev,
+          [itemKey]: { status: 'error', error: err?.message || '上传失败，请重试' },
+        }))
+      }
+    })()
+    htmlUploadsRef.current[itemKey] = task
+    try {
+      await task
+    } finally {
+      if (htmlUploadsRef.current[itemKey] === task) delete htmlUploadsRef.current[itemKey]
+    }
+  }, [sessionId, submitting])
+
+  /** 下载模板或备用素材包，直接用 Blob 触发保存，不新开标签页。 */
+  const handleMaterialDownload = useCallback(async (item, asset) => {
+    try {
+      const blob = await fetchInfoQuizHtmlMaterial(
+        sessionId, item.id, asset, attemptIdRef.current,
+      )
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = asset === 'zip'
+        ? (item.template_name || 'assets').replace(/\.html?$/i, '') + '-素材.zip'
+        : (item.template_name || 'template.html')
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      // 立刻撤销会让部分浏览器下载中断，延后释放
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000)
+    } catch (err) {
+      setError(err?.message || '下载材料失败，请让老师确认题目配置')
+    }
+  }, [sessionId])
+
   // 操作题（连线 / 匹配 / 排序）：整题的答案是对象或数组，清空等于「未作答」
   const handleOperationChange = (questionId, next) => {
     if (submitting || timeLeft === 0 || blockState.active || hexActionRef.current) return
@@ -1279,6 +1376,16 @@ export default function QuizPage() {
                       )
                     })}
                   </div>
+                ) : item.kind === 'html_programming' ? (
+                  <HtmlProgrammingQuestion
+                    item={item}
+                    value={answers[item.id]}
+                    uploading={htmlUploads[item.id]?.status === 'uploading'}
+                    error={htmlUploads[item.id]?.error || ''}
+                    disabled={hexActionsDisabled || submitting}
+                    onUpload={(file) => handleHtmlUpload(item, file)}
+                    onDownload={(asset) => handleMaterialDownload(item, asset)}
+                  />
                 ) : (
                   <OperationAnswer
                     item={item}

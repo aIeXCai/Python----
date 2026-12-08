@@ -31,6 +31,34 @@ def canonical_answers(answers):
     return json.dumps(answers, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
 
 
+# 作答期间学生能看到的 HTML 答案字段：逐空结果和参考答案都不在其中
+HTML_ANSWER_PUBLIC_FIELDS = ('filename', 'file_version', 'saved_at')
+
+
+def student_answers(attempt):
+    """学生作答中可见的答案投影。
+
+    HTML 题的摘要里带着逐空判定（含 expected），那是判分依据，
+    作答期间只该让学生看到「传了哪个文件、第几版、什么时候存的」。
+    """
+    answers = attempt.answers
+    items = (attempt.snapshot_json or {}).get('questions', [])
+    html_ids = {
+        item['item_id'] for item in items if item.get('kind') == 'html_programming'
+    }
+    if not html_ids:
+        return answers
+    projected = {}
+    for key, value in answers.items():
+        if key in html_ids and isinstance(value, dict):
+            projected[key] = {
+                field: value[field] for field in HTML_ANSWER_PUBLIC_FIELDS if field in value
+            }
+        else:
+            projected[key] = value
+    return projected
+
+
 def ensure_student(user):
     if not user.is_authenticated or user.role != 'student':
         raise QuizServiceError('student_role_required', '当前账号没有学生作答权限', 403)
@@ -152,6 +180,27 @@ def _normalize_operation_answer(item, raw_answer, position):
     raise _answer_error(position, '的题型不支持')
 
 
+def _merge_html_answers(attempt, answers):
+    """把服务端已保存的 HTML 摘要并回答案，并丢掉客户端传来的 HTML 键。
+
+    HTML 题的答案只可能由上传接口写入：文件落在 ``HtmlQuizUpload``，
+    ``answers_json`` 里只是一份服务端生成的摘要。普通答题自动保存不带这个键，
+    如果直接整体覆盖就会把上传记录抹掉（学生明明传了文件却按未作答判 0 分）。
+    """
+    items = (attempt.snapshot_json or {}).get('questions', [])
+    html_ids = {
+        item['item_id'] for item in items if item.get('kind') == 'html_programming'
+    }
+    if not html_ids:
+        return answers
+    merged = {key: value for key, value in answers.items() if key not in html_ids}
+    existing = attempt.answers
+    for item_id in html_ids:
+        if item_id in existing:
+            merged[item_id] = existing[item_id]
+    return merged
+
+
 def _normalize_answers(attempt, answers):
     if not isinstance(answers, dict):
         raise QuizServiceError('invalid_answers', '答案格式不正确', 400)
@@ -167,6 +216,9 @@ def _normalize_answers(attempt, answers):
         item = by_id[item_id]
         kind = item.get('kind', 'choice')
         position = item.get('position', 0)
+        if kind == 'html_programming':
+            # HTML 题不走答案保存：内容由上传接口落在文件记录里，这里收下会被覆盖
+            continue
         if kind == 'choice':
             answer = str(raw_answer).upper()
             if answer not in ('A', 'B', 'C', 'D'):
@@ -212,7 +264,7 @@ def attempt_student_payload(attempt, *, created=False):
         'started_at': attempt.started_at,
         'deadline_at': attempt.deadline_at,
         'remaining_seconds': _remaining_seconds(attempt, now),
-        'saved_answers': attempt.answers,
+        'saved_answers': student_answers(attempt),
         'quiz': {
             'id': attempt.session_id,
             'title': (attempt.snapshot_json or {}).get('session_title') or attempt.session.title,
@@ -240,6 +292,7 @@ def _settle_locked(attempt, *, now, reason, final_answers=None, revision=None, b
                 current_revision=attempt.answer_revision,
             )
         answers = _normalize_answers(attempt, final_answers)
+        answers = _merge_html_answers(attempt, answers)
         _store_backup_answers(attempt, answers, backup_answers)
     else:
         answers = attempt.answers
@@ -394,6 +447,7 @@ def save_answers(user, session_id, attempt_id, revision, answers, *, backup_answ
                 current_revision=attempt.answer_revision,
             )
         normalized = _normalize_answers(attempt, answers)
+        normalized = _merge_html_answers(attempt, normalized)
         _store_backup_answers(attempt, normalized, backup_answers)
         attempt.answers_json = canonical_answers(normalized)
         attempt.answer_revision += 1

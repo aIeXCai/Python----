@@ -19,6 +19,7 @@ KIND_SINGLE_CHOICE = 'single_choice'
 KIND_MATCH = 'match'
 KIND_CHOICE_MATCH = 'choice_match'
 KIND_ORDER = 'order'
+KIND_HTML_PROGRAMMING = 'html_programming'
 
 
 def subitem_count(item):
@@ -32,6 +33,8 @@ def subitem_count(item):
         return len(item.get('answer') or {})
     if kind == KIND_ORDER:
         return len(item.get('answer') or [])
+    if kind == KIND_HTML_PROGRAMMING:
+        return len(item.get('blanks') or [])
     return 0
 
 
@@ -55,6 +58,23 @@ def grade_operation_item(item, answer):
         # 位置对才算；学生交的是 S 编号序列
         hit = sum(1 for index, value in enumerate(correct) if picked[index] == value)
         return hit, len(correct)
+
+    if kind == KIND_HTML_PROGRAMMING:
+        # 逐空结果在上传时由服务端算好，这里只认快照里存在的 blank_id，
+        # 客户端自己塞进来的条目一律不计分。
+        rules = item.get('blanks') or []
+        total = len(rules)
+        if not total:
+            return 0, 0
+        valid = {rule.get('blank_id') for rule in rules}
+        rows = answer.get('blanks') if isinstance(answer, dict) else None
+        if not isinstance(rows, list):
+            return 0, total
+        hit = sum(
+            1 for row in rows
+            if isinstance(row, dict) and row.get('ok') and row.get('blank_id') in valid
+        )
+        return min(hit, total), total
 
     return 0, 0
 

@@ -246,11 +246,39 @@ def _snapshot_order(question, position, rng):
     return {**_operation_base(question, position), 'steps': displayed_steps, 'answer': answer}
 
 
+def _snapshot_html_programming(question, position, rng):
+    """HTML 编程题（PRD 2026-12-08）。
+
+    快照只固化**版本 ID 与编译后的判定规则**，不复制模板字节：题库事后改模板
+    不影响已开考的答卷，历史答卷仍按当时的规则判分。模板原件按 revision_id 取。
+    """
+    revision = question.html_revision
+    if revision is None:
+        raise SnapshotBuildError(f'操作题 {question.pk} 还没有上传 HTML 模板')
+    rules = revision.rules_json or []
+    if not rules:
+        raise SnapshotBuildError(f'操作题 {question.pk} 的模板没有识别到任何空位')
+    return {
+        **_operation_base(question, position),
+        'html_revision_id': revision.pk,
+        'template_name': revision.template_name,
+        'template_sha256': revision.template_sha256,
+        'assets': list(revision.assets or []),
+        'desktop_folder': revision.desktop_folder or '',
+        'open_hint': revision.open_hint or '',
+        'has_zip': bool(revision.asset_zip_bytes),
+        # 逐空规则含 expected / locator，只在服务端使用，学生端白名单不会下发
+        'blanks': [dict(rule) for rule in rules],
+        'rules_version': revision.rules_version,
+    }
+
+
 OPERATION_SNAPSHOTTERS = {
     'single_choice': _snapshot_single_choice,
     'match': _snapshot_match,
     'choice_match': _snapshot_choice_match,
     'order': _snapshot_order,
+    'html_programming': _snapshot_html_programming,
 }
 
 
@@ -430,6 +458,24 @@ def student_snapshot_questions(snapshot):
             ]
         elif kind == 'order':
             entry['steps'] = [dict(row) for row in item.get('steps', [])]
+        elif kind == 'html_programming':
+            # 白名单只放题面与材料信息；expected / locator 是判分依据，绝不下发
+            entry['blank_count'] = len(item.get('blanks') or [])
+            entry['blanks'] = [
+                {
+                    'blank_id': rule.get('blank_id'),
+                    'marker': rule.get('marker'),
+                    'label': rule.get('label', ''),
+                    'kind': rule.get('kind'),
+                    'attribute': rule.get('attribute', ''),
+                }
+                for rule in item.get('blanks') or []
+            ]
+            entry['template_name'] = item.get('template_name', '')
+            entry['assets'] = list(item.get('assets') or [])
+            entry['desktop_folder'] = item.get('desktop_folder', '')
+            entry['open_hint'] = item.get('open_hint', '')
+            entry['has_zip'] = bool(item.get('has_zip'))
         if item.get('scenario'):
             entry['scenario'] = dict(item['scenario'])
         payload.append(entry)

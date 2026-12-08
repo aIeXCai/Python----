@@ -22,6 +22,7 @@ const OPERATION_KIND = {
   match: { label: '连线', color: '#667eea' },
   choice_match: { label: '匹配', color: '#11998e' },
   order: { label: '排序', color: '#d97706' },
+  html_programming: { label: 'HTML', color: '#0f6e56' },
 }
 const SESSION_CELL_STYLE = { padding: '10px 14px' }
 const SESSION_SHORT_CELL_STYLE = { ...SESSION_CELL_STYLE, whiteSpace: 'nowrap' }

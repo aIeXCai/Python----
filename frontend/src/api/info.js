@@ -1,4 +1,5 @@
 import { API_BASE_URL } from './config.js'
+import { fetchJsonResilient } from './waf.js'
 
 /**
  * 信息科技课 API — 前端调用层
@@ -495,12 +496,22 @@ export async function deleteOperationQuestion(id) {
  * 传 scenario / scenario_intro 时整批题会落进同一个场景包。
  */
 export async function importOperationQuestions(body) {
-  const res = await fetch(`${API_BASE}/admin/info/operation-questions/import/`, {
-    method: 'POST',
-    headers: adminHeaders().headers,
-    body: JSON.stringify(body),
-  })
-  return parseJsonResponse(res)
+  // 操作题题干/素材里同样可能带 Markdown 行内代码，会被云 WAF 拦成 403 HTML，
+  // 这里用同一套兜底：直传被拦就自动编码重发一次
+  const { response: res, data } = await fetchJsonResilient(
+    `${API_BASE}/admin/info/operation-questions/import/`,
+    { method: 'POST', headers: adminHeaders().headers, body: JSON.stringify(body) },
+  )
+  handleAuthError(res)
+  if (!res.ok) {
+    const payload = data || {}
+    const error = new Error(payload.error || `请求失败（${res.status}）`)
+    error.code = payload.code || 'request_failed'
+    error.status = res.status
+    error.data = payload
+    throw error
+  }
+  return data
 }
 
 // ─── 操作题场景（大题包）────────────────────────────────────────────────────
@@ -541,6 +552,105 @@ export async function deleteOperationScenario(id, withQuestions = false) {
     headers: adminHeadersObj(),
   })
   return parseJsonResponse(res)
+}
+
+// ─── HTML 编程题（PRD 2026-12-08） ──────────────────────────────────────────
+
+/**
+ * 上传模板，识别里面的空位编号。只解析不入库，老师确认后再保存。
+ * POST /api/admin/info/operation-questions/html/inspect/
+ */
+export async function inspectHtmlTemplate(file) {
+  if (!file) throw new Error('请先选择 HTML 模板文件')
+  const form = new FormData()
+  form.append('template', file)
+  const res = await fetch(`${API_BASE}/admin/info/operation-questions/html/inspect/`, {
+    method: 'POST',
+    // 不能手写 Content-Type：multipart 的 boundary 必须由浏览器生成
+    headers: adminHeadersObj(),
+    body: form,
+  })
+  return parseJsonResponse(res)
+}
+
+/** 新建/修改 HTML 编程题。metadata 走 JSON 字段，模板与备用 ZIP 走文件字段。 */
+export async function createHtmlProgrammingQuestion({ metadata, template, assetZip } = {}) {
+  const form = new FormData()
+  form.append('metadata', JSON.stringify(metadata || {}))
+  if (template) form.append('template', template)
+  if (assetZip) form.append('asset_zip', assetZip)
+  const res = await fetch(`${API_BASE}/admin/info/operation-questions/create/`, {
+    method: 'POST',
+    headers: adminHeadersObj(),
+    body: form,
+  })
+  return parseJsonResponse(res)
+}
+
+export async function updateHtmlProgrammingQuestion(id, { metadata, template, assetZip } = {}) {
+  const form = new FormData()
+  form.append('metadata', JSON.stringify(metadata || {}))
+  // 省略 template 表示沿用当前模板；换模板就必须重传，服务端会重新识别空位
+  if (template) form.append('template', template)
+  if (assetZip) form.append('asset_zip', assetZip)
+  const res = await fetch(`${API_BASE}/admin/info/operation-questions/${id}/`, {
+    method: 'PUT',
+    headers: adminHeadersObj(),
+    body: form,
+  })
+  return parseJsonResponse(res)
+}
+
+/**
+ * 学生上传单个 HTML 文件。
+ * POST /api/info/quizzes/:id/attempt/html-files/:itemId/
+ */
+export async function uploadInfoQuizHtmlFile(sessionId, itemId, {
+  attemptId, expectedVersion = 0, file,
+} = {}) {
+  if (!file) throw new Error('请选择要上传的文件')
+  const form = new FormData()
+  form.append('attempt_id', String(attemptId))
+  form.append('expected_file_version', String(expectedVersion))
+  form.append('file', file)
+  const res = await fetch(
+    `${API_BASE}/info/quizzes/${sessionId}/attempt/html-files/${encodeURIComponent(itemId)}/`,
+    { method: 'POST', headers: authHeadersObj(), body: form },
+  )
+  return parseJsonResponse(res)
+}
+
+/** 取模板或备用素材包，返回 Blob 供前端触发下载。 */
+export async function fetchInfoQuizHtmlMaterial(sessionId, itemId, asset, attemptId) {
+  const suffix = attemptId ? `?attempt_id=${encodeURIComponent(attemptId)}` : ''
+  const res = await fetch(
+    `${API_BASE}/info/quizzes/${sessionId}/attempt/html-files/${encodeURIComponent(itemId)}/materials/${asset}/${suffix}`,
+    authHeaders(),
+  )
+  handleAuthError(res)
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    const error = new Error(data.error || `下载失败（${res.status}）`)
+    error.code = data.code || 'request_failed'
+    throw error
+  }
+  return res.blob()
+}
+
+/** 教师下载某次作答上传的原件。 */
+export async function downloadInfoSubmissionHtmlFile(attemptId, itemId) {
+  const res = await fetch(
+    `${API_BASE}/admin/info/submissions/${attemptId}/html-files/${encodeURIComponent(itemId)}/`,
+    adminHeaders(),
+  )
+  handleAuthError(res)
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    const error = new Error(data.error || `下载失败（${res.status}）`)
+    error.code = data.code || 'request_failed'
+    throw error
+  }
+  return res.blob()
 }
 
 // ─── 内部工具 ────────────────────────────────────────────────────────────────

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BookOpen, ClipboardList, BarChart2, ListChecks, ListOrdered, X, Home } from 'lucide-react'
 import { API_BASE_URL } from '../../api/config.js'
+import { fetchJsonResilient } from '../../api/waf.js'
 
 import Tab0Units from './tabs/Tab0Units'
 import Tab1Questions from './tabs/Tab1Questions'
@@ -283,8 +284,16 @@ export default function InfoAdmin() {
     try {
       const payload = { ...qForm, grade: qGradeFilter }
       const url = qModal.mode === 'edit' ? `${API}/admin/info/questions/${qModal.data.id}/` : `${API}/admin/info/questions/`
-      const res = await fetch(url, { method: qModal.mode === 'edit' ? 'PUT' : 'POST', headers, body: JSON.stringify(payload) })
-      const data = await res.json()
+      // 题干里带 Markdown 行内代码（反引号）时会被云 WAF 拦成 403 HTML，这里自动改用编码重发
+      const { response: res, data } = await fetchJsonResilient(url, {
+        method: qModal.mode === 'edit' ? 'PUT' : 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      })
+      if (data === null) {
+        setQMsg({ type: 'error', text: `保存失败：服务器返回非 JSON 内容（HTTP ${res.status}）` })
+        return
+      }
       if (res.ok) {
         setQMsg({ type: 'success', text: qModal.mode === 'edit' ? '更新成功！' : '创建成功！' })
         if (qModal.mode === 'edit') setQModal(p => ({ ...p, data: { ...p.data, ...qForm } }))
@@ -350,18 +359,28 @@ export default function InfoAdmin() {
       const text = await importModal.file.text()
       const questions = JSON.parse(text)
       const sec = qBigUnits.flatMap(b => b.sections || []).find(s => s.name === importModal.unit)
-      const res = await fetch(`${API}/admin/info/questions/import/`, {
-        method: 'POST', headers,
+      // 题库里的 Markdown 行内代码（反引号）会命中云 WAF 内容规则，直传被拦时
+      // fetchJsonResilient 会自动把同一份 JSON 编码后再发一次，题目内容不变
+      const { response: res, data, retried } = await fetchJsonResilient(`${API}/admin/info/questions/import/`, {
+        method: 'POST',
+        headers,
         body: JSON.stringify({
           unit: importModal.unit,
           unit_display_name: sec?.display_name || importModal.unit,
           grade: importModal.grade,
           questions
-        })
+        }),
       })
-      const data = await res.json()
+      if (data === null) {
+        setImportMsg({
+          type: 'error',
+          text: `导入失败：服务器返回非 JSON 内容（HTTP ${res.status}）。若状态码为 403，通常是内容被安全网关拦截，请把题干里的反引号（\`）换成「」或引号后重试。`,
+        })
+        return
+      }
       if (res.ok) {
-        setImportMsg({ type: 'success', text: `成功导入 ${data.imported || questions.length} 道题目！` })
+        const suffix = retried ? '（内容含代码标记，已自动改用编码上传，题目原文未改动）' : ''
+        setImportMsg({ type: 'success', text: `成功导入 ${data.imported || questions.length} 道题目！${suffix}` })
         loadQuestions()
         setTimeout(() => setImportModal(p => ({ ...p, open: false })), 1500)
       } else {

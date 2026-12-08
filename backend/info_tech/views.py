@@ -25,6 +25,8 @@ from .quiz_services import QuizServiceError, close_session, reset_attempt, settl
 from .quiz_snapshot import SnapshotBuildError, build_quiz_snapshot
 from .operation_grading import answer_ratio
 from .result_review import build_question_reviews
+from .html_admin import inspect_template, save_html_question
+from .html_uploads import attachment_response, teacher_download
 
 
 # ─── 教师权限mixin ────────────────────────────────────────────────────────────
@@ -293,6 +295,16 @@ class QuestionImportView(APIView):
 
 
 # ─── OperationQuestion API ────────────────────────────────────────────────────
+def _is_multipart(request):
+    return (request.content_type or '').startswith('multipart/')
+
+
+def _html_error(exc):
+    return Response(
+        {'error': exc.message, 'code': exc.code, **exc.extra}, status=exc.http_status,
+    )
+
+
 class OperationQuestionListView(APIView):
     """GET /api/admin/info/operation-questions/ 操作题库列表（支持过滤）"""
     permission_classes = [IsTeacher]
@@ -328,15 +340,27 @@ class OperationQuestionListView(APIView):
         if keyword:
             qs = qs.filter(Q(text__icontains=keyword) | Q(category__icontains=keyword))
 
-        qs = qs.select_related('unit', 'unit__parent').order_by('id')
+        qs = qs.select_related('unit', 'unit__parent', 'html_revision').order_by('id')
         return Response(OperationQuestionSerializer(qs, many=True).data)
 
 
 class OperationQuestionCreateView(APIView):
-    """POST /api/admin/info/operation-questions/create/ 新增操作题"""
+    """POST /api/admin/info/operation-questions/create/ 新增操作题
+
+    HTML 编程题带模板文件，走 multipart；其余题型仍是 JSON。
+    """
     permission_classes = [IsTeacher]
 
     def post(self, request):
+        if _is_multipart(request):
+            try:
+                question = save_html_question(request)
+            except QuizServiceError as exc:
+                return _html_error(exc)
+            return Response(
+                OperationQuestionSerializer(question, context={'request': request}).data,
+                status=201,
+            )
         serializer = OperationQuestionCreateSerializer(
             data=request.data, context={'request': request},
         )
@@ -358,6 +382,20 @@ class OperationQuestionUpdateView(APIView):
         except OperationQuestion.DoesNotExist:
             return Response({'error': '题目不存在'}, status=404)
 
+        if _is_multipart(request):
+            try:
+                question = save_html_question(request, question=question)
+            except QuizServiceError as exc:
+                return _html_error(exc)
+            return Response(
+                OperationQuestionSerializer(question, context={'request': request}).data,
+            )
+        if question.kind == OperationQuestion.KIND_HTML_PROGRAMMING:
+            # HTML 题的模板和空位规则只能走 multipart，普通 JSON 提交会丢配置
+            return Response(
+                {'error': 'HTML 编程题请通过模板表单保存', 'code': 'html_requires_multipart'},
+                status=400,
+            )
         serializer = OperationQuestionCreateSerializer(
             question, data=request.data, context={'request': request},
         )
@@ -365,6 +403,20 @@ class OperationQuestionUpdateView(APIView):
             question = serializer.save()
             return Response(OperationQuestionSerializer(question).data)
         return Response(serializer.errors, status=400)
+
+
+class OperationHtmlTemplateInspectView(APIView):
+    """POST /api/admin/info/operation-questions/html/inspect/ 识别模板里的空位。
+
+    只解析不入库：老师传上模板后，先看到识别到的编号、标签和属性，再逐空填答案。
+    """
+    permission_classes = [IsTeacher]
+
+    def post(self, request):
+        try:
+            return Response(inspect_template(request.FILES.get('template')))
+        except QuizServiceError as exc:
+            return _html_error(exc)
 
 
 class OperationQuestionDeleteView(APIView):
@@ -1182,6 +1234,32 @@ class QuizSubmissionReviewView(APIView):
             'submitted_at': attempt.submitted_at,
             'question_reviews': reviews,
         })
+
+
+class QuizHtmlSubmissionFileView(APIView):
+    """GET /api/admin/info/submissions/<attempt_id>/html-files/<item_id>/ 下载原件。
+
+    权限范围与「看答卷」一致：只要能看这次作答，就能取当时交的那份文件。
+    """
+    permission_classes = [IsTeacher]
+
+    def get(self, request, pk, item_id):
+        attempts = scope_by_grade(
+            QuizSubmission.objects.filter(
+                session__in=_teacher_sessions(request.user),
+            ).select_related('session', 'user'),
+            request.user,
+        )
+        attempt = attempts.filter(pk=pk).first()
+        if attempt is None:
+            return Response({'error': '作答不存在或不在管理范围内'}, status=404)
+        if not attempt.snapshot_json:
+            return Response({'error': '这条作答没有快照，无法定位文件'}, status=409)
+        try:
+            name, data = teacher_download(attempt, item_id)
+        except QuizServiceError as exc:
+            return _html_error(exc)
+        return attachment_response(name, data, 'text/html; charset=utf-8')
 
 
 class HexCatalogView(APIView):

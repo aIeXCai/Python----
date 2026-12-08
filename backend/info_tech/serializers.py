@@ -242,6 +242,7 @@ class OperationQuestionSerializer(serializers.ModelSerializer):
     kind_label = serializers.CharField(source='get_kind_display', read_only=True)
     subitem_count = serializers.IntegerField(read_only=True)
     scenario_name = serializers.CharField(source='scenario.name', read_only=True, default='')
+    html_detail = serializers.SerializerMethodField()
 
     class Meta:
         model = OperationQuestion
@@ -250,11 +251,35 @@ class OperationQuestionSerializer(serializers.ModelSerializer):
             'scenario', 'scenario_name',
             'kind', 'kind_label', 'difficulty', 'category', 'text',
             'payload_json', 'answer_json', 'score', 'subitem_count', 'explanation',
-            'created_at', 'updated_at',
+            'html_detail', 'created_at', 'updated_at',
         ]
 
     def get_big_unit_name(self, obj):
         return obj.unit.parent.display_name if obj.unit.parent else ''
+
+    def get_html_detail(self, obj):
+        """HTML 题的模板与逐空规则。其它题型返回 None。
+
+        规则里带参考答案，只给教师端用；学生端走 `student_snapshot_questions` 的白名单。
+        """
+        if obj.kind != OperationQuestion.KIND_HTML_PROGRAMMING:
+            return None
+        revision = obj.html_revision
+        if revision is None:
+            return None
+        return {
+            'revision_id': revision.pk,
+            'version': revision.version,
+            'template_name': revision.template_name,
+            'template_sha256': revision.template_sha256,
+            'asset_zip_name': revision.asset_zip_name,
+            'has_zip': bool(revision.asset_zip_bytes),
+            'desktop_folder': revision.desktop_folder,
+            'open_hint': revision.open_hint,
+            'assets': list(revision.assets or []),
+            'rules': [dict(rule) for rule in (revision.rules_json or [])],
+            'rules_version': revision.rules_version,
+        }
 
 
 class OperationQuestionCreateSerializer(serializers.Serializer):
@@ -286,6 +311,11 @@ class OperationQuestionCreateSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         kind = attrs['kind']
+        if kind == OperationQuestion.KIND_HTML_PROGRAMMING:
+            # HTML 题要带模板文件和多空规则，只能走 multipart 表单，JSON 提交会丢配置
+            raise serializers.ValidationError({
+                'kind': 'HTML 编程题需要上传模板文件，请用「HTML 题」表单保存',
+            })
         try:
             payload, answer = validate_operation(kind, attrs.get('payload'), attrs.get('answer'))
         except OperationImportError as exc:

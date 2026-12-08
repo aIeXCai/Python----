@@ -6,6 +6,12 @@ export const KIND_LABEL = {
   match: '连线题',
   choice_match: '匹配题',
   order: '排序题',
+  html_programming: 'HTML 编程题',
+}
+
+/** HTML 题不靠选项作答，只认服务器确认保存过的那份文件。 */
+export function isHtmlKind(item) {
+  return item?.kind === 'html_programming'
 }
 
 export function isChoiceKind(item) {
@@ -17,6 +23,10 @@ export function isAnswered(item, answer) {
   if (!item) return false
   const kind = item.kind || 'choice'
   if (kind === 'choice' || kind === 'single_choice') return Boolean(answer)
+  if (kind === 'html_programming') {
+    // 只有服务器确认保存后才算已答，本地选了文件但没传成功不算
+    return Boolean(answer && answer.filename)
+  }
   if (kind === 'match') {
     const total = item.left?.length || 0
     return total > 0 && answer && typeof answer === 'object'

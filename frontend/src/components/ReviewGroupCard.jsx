@@ -36,6 +36,8 @@ function ItemBlock({ review, showScenarioIndex, showTitle = true }) {
   const scenario = review.scenario
   // 选择题的对照行是"一个选项一行"，标注方式与连线/排序不同
   const isChoice = review.kind === 'choice' || review.kind === 'single_choice'
+  // HTML 编程题一空一行，学生要照着每个空把答案填回文件里，所以做对的空也要给参考答案
+  const isHtml = review.kind === 'html_programming'
 
   return (
     <div data-testid={`review-item-${review.position}`} style={{ marginTop: 14 }}>
@@ -109,7 +111,28 @@ function ItemBlock({ review, showScenarioIndex, showTitle = true }) {
                       )}
                     </>
                   ) : null}
-                  {!isChoice && !row.ok && !neutral && (
+                  {!isChoice && isHtml && (
+                    <span style={{
+                      display: 'block',
+                      marginTop: 3,
+                      fontSize: '0.78rem',
+                      color: row.ok ? '#2f7d6d' : '#8a3b3b',
+                    }}>
+                      {row.ok ? '应填 ' : `你填 ${row.your || '未作答'} → 应填 `}
+                      <code style={{
+                        background: '#eef2f7',
+                        borderRadius: 3,
+                        padding: '1px 5px',
+                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                        color: '#1b2a4a',
+                      }}>
+                        {row.correct}
+                      </code>
+                      {/* HTML 题会给出未命中原因（定位失败 / 标签被改 / 用了绝对路径） */}
+                      {!row.ok && row.reason ? ` · ${row.reason}` : ''}
+                    </span>
+                  )}
+                  {!isChoice && !isHtml && !row.ok && !neutral && (
                     <span style={{ display: 'block', color: '#8a3b3b', fontSize: '0.78rem' }}>
                       你的：{row.your || '未作答'} 正确：{row.correct}
                     </span>

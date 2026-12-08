@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeftRight, Check, ChevronDown, ChevronUp, CircleDot, Edit2, FileText,
-  Layers, ListOrdered, Loader, Plus, Trash2, X,
+  ArrowLeftRight, Check, ChevronDown, ChevronUp, CircleDot, Code2, Edit2, FileText,
+  Layers, ListOrdered, Loader, Plus, Trash2, Upload, X,
 } from 'lucide-react'
 import { GRADES } from '../../../constants/grades.js'
 import { plainQuestionPreview } from '../../../utils/questionText.js'
@@ -11,7 +11,8 @@ import {
   listOperationQuestions, createOperationQuestion, updateOperationQuestion,
   deleteOperationQuestion, importOperationQuestions, uploadQuestionImageMarkdown,
   listOperationScenarios, createOperationScenario, updateOperationScenario,
-  deleteOperationScenario,
+  deleteOperationScenario, inspectHtmlTemplate,
+  createHtmlProgrammingQuestion, updateHtmlProgrammingQuestion,
 } from '../../../api/info.js'
 
 const KIND_META = {
@@ -19,9 +20,19 @@ const KIND_META = {
   match: { label: '连线题', short: '连线', color: '#667eea', score: 4, Icon: ArrowLeftRight },
   choice_match: { label: '匹配题', short: '匹配', color: '#11998e', score: 3, Icon: Check },
   order: { label: '排序题', short: '排序', color: '#d97706', score: 2, Icon: ListOrdered },
+  // HTML 题独立于场景包：它有模板文件和逐空规则，只能从单题入口维护
+  html_programming: { label: 'HTML 编程题', short: 'HTML', color: '#0f6e56', score: 6, Icon: Code2 },
 }
 // 场景里通常就是这个顺序：先热身单选，再动手操作
 const KIND_ORDER = ['single_choice', 'match', 'choice_match', 'order']
+// 题库列表的题型筛选，含只能单题维护的 HTML 编程题
+const KIND_FILTERS = [...KIND_ORDER, 'html_programming']
+const HTML_CHECK_LABEL = {
+  text: '元素文字',
+  attribute: '属性值',
+  relative_path: '相对路径',
+  css: '样式值',
+}
 const DIFFICULTY_LABEL = { easy: '容易', medium: '中等', hard: '困难' }
 const DIFFICULTY_COLOR = { easy: '#38a169', medium: '#d97706', hard: '#e53e3e' }
 
@@ -177,6 +188,111 @@ function subitemCount(form) {
   return form.steps.length
 }
 
+// ─── HTML 编程题表单 ─────────────────────────────────────────────────────────
+
+function emptyHtmlForm(unit = '') {
+  return {
+    key: nextKey(),
+    id: null,
+    kind: 'html_programming',
+    unit,
+    difficulty: 'medium',
+    score: KIND_META.html_programming.score,
+    text: '',
+    explanation: '',
+    category: '',
+    // 新选的模板文件；为 null 表示沿用服务端当前版本
+    templateFile: null,
+    templateName: '',
+    assetZipFile: null,
+    removeZip: false,
+    hasZip: false,
+    zipName: '',
+    desktopFolder: '',
+    openHint: '',
+    // 素材清单按行填，保存时拆成数组
+    assets: '',
+    blanks: [],
+    revisionVersion: null,
+  }
+}
+
+function htmlFormFromApi(item) {
+  const detail = item.html_detail || {}
+  return {
+    ...emptyHtmlForm(item.unit_code || ''),
+    id: item.id,
+    score: item.score || KIND_META.html_programming.score,
+    text: item.text || '',
+    explanation: item.explanation || '',
+    category: item.category || '',
+    difficulty: item.difficulty || 'medium',
+    templateName: detail.template_name || '',
+    hasZip: Boolean(detail.has_zip),
+    zipName: detail.asset_zip_name || '',
+    desktopFolder: detail.desktop_folder || '',
+    openHint: detail.open_hint || '',
+    assets: (detail.assets || []).join('\n'),
+    blanks: (detail.rules || []).map(rule => ({
+      marker: rule.marker || '',
+      label: rule.label || '',
+      kind: rule.kind || 'text',
+      attribute: rule.attribute || '',
+      expected: rule.expected || '',
+      tag: rule.tag || '',
+      preview: '',
+    })),
+    revisionVersion: detail.version || null,
+  }
+}
+
+function validateHtmlForm(form) {
+  if (!form.unit) return '请选择小节'
+  if (!form.text.trim()) return '题干不能为空'
+  if (!form.blanks.length) return '请先上传模板并识别空位'
+  if (!form.id && !form.templateFile) return '请上传 HTML 模板文件'
+  const seen = new Set()
+  for (const [index, blank] of form.blanks.entries()) {
+    if (!blank.marker) return `第 ${index + 1} 空缺少编号`
+    if (seen.has(blank.marker)) return `编号 ${blank.marker} 重复了`
+    seen.add(blank.marker)
+    if (blank.kind !== 'text' && !String(blank.attribute || '').trim()) {
+      return `第 ${index + 1} 空（${blank.marker}）还没填属性名`
+    }
+    if (!String(blank.expected || '').trim()) {
+      return `第 ${index + 1} 空（${blank.marker}）还没填参考答案`
+    }
+  }
+  return ''
+}
+
+function htmlFormMetadata(form, grade) {
+  return {
+    unit: form.unit,
+    grade,
+    text: form.text,
+    score: Number(form.score) || KIND_META.html_programming.score,
+    difficulty: form.difficulty,
+    category: form.category,
+    explanation: form.explanation,
+    desktop_folder: form.desktopFolder,
+    open_hint: form.openHint,
+    assets: String(form.assets || '')
+      .split('\n')
+      .map(row => row.trim())
+      .filter(Boolean),
+    remove_asset_zip: form.removeZip ? '1' : '',
+    answers: form.blanks.map(blank => ({
+      marker: blank.marker,
+      label: blank.label,
+      kind: blank.kind,
+      attribute: blank.attribute,
+      expected: blank.expected,
+    })),
+  }
+}
+
+
 function scenarioToForm(item) {
   return {
     id: item.id,
@@ -224,6 +340,9 @@ export default function OperationQuestionsTab({ API, headers, initialGrade = '�
   const [saving, setSaving] = useState(false)
 
   const [single, setSingle] = useState({ open: false, form: null })
+  // HTML 编程题走独立弹窗：它有模板文件和逐空规则，塞不进场景里的小题卡
+  const [htmlModal, setHtmlModal] = useState({ open: false, form: null })
+  const [kindFilter, setKindFilter] = useState('')
   const [importOpen, setImportOpen] = useState(false)
 
   // 只保留「有场景或有操作题」的大单元下的小节，避免把全年级空小节塞进下拉
@@ -285,8 +404,15 @@ export default function OperationQuestionsTab({ API, headers, initialGrade = '�
   useEffect(() => { loadUnits() }, [loadUnits])
   useEffect(() => { loadData() }, [loadData])
 
+  // 题型筛选只作用于题目列表：场景包是混合题型的，按题型筛时整块隐藏
+  const visibleQuestions = useMemo(
+    () => (kindFilter ? questions.filter(item => item.kind === kindFilter) : questions),
+    [questions, kindFilter],
+  )
   // 散题 = 还没归入任何场景的历史题目
-  const looseItems = useMemo(() => questions.filter(item => !item.scenario), [questions])
+  const looseItems = useMemo(
+    () => visibleQuestions.filter(item => !item.scenario), [visibleQuestions],
+  )
   const totalQuestions = useMemo(
     () => scenarios.reduce((sum, item) => sum + (item.question_count || 0), 0) + looseItems.length,
     [scenarios, looseItems],
@@ -368,7 +494,48 @@ export default function OperationQuestionsTab({ API, headers, initialGrade = '�
   }
 
   const openEditSingle = (item) => {
+    if (item.kind === 'html_programming') {
+      openEditHtml(item)
+      return
+    }
     setSingle({ open: true, form: { ...questionFromApi(item), unit: item.unit_code || '' } })
+  }
+
+  const openNewHtml = () => {
+    setHtmlModal({
+      open: true,
+      form: emptyHtmlForm(unitName || sections[0]?.name || ''),
+    })
+    setEditorError('')
+  }
+
+  const openEditHtml = (item) => {
+    setHtmlModal({ open: true, form: htmlFormFromApi(item) })
+    setEditorError('')
+  }
+
+  const saveHtml = async () => {
+    const form = htmlModal.form
+    if (!form) return
+    const message = validateHtmlForm(form)
+    if (message) { setEditorError(message); return }
+    setSaving(true)
+    setEditorError('')
+    try {
+      const payload = {
+        metadata: htmlFormMetadata(form, grade),
+        template: form.templateFile || undefined,
+        assetZip: form.removeZip ? undefined : (form.assetZipFile || undefined),
+      }
+      if (form.id) await updateHtmlProgrammingQuestion(form.id, payload)
+      else await createHtmlProgrammingQuestion(payload)
+      setHtmlModal({ open: false, form: null })
+      await loadData()
+    } catch (err) {
+      setEditorError(firstError(err?.data, err?.message || '保存失败'))
+    } finally {
+      setSaving(false)
+    }
   }
 
   const saveSingle = async () => {
@@ -436,15 +603,28 @@ export default function OperationQuestionsTab({ API, headers, initialGrade = '�
             placeholder="搜索场景名或题干"
             style={{ ...filterStyle, width: 150 }}
           />
+          <select
+            value={kindFilter}
+            onChange={event => setKindFilter(event.target.value)}
+            style={filterStyle}
+          >
+            <option value="">全部题型</option>
+            {KIND_FILTERS.map(kind => (
+              <option key={kind} value={kind}>{KIND_META[kind].label}</option>
+            ))}
+          </select>
 
-          <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-            <button onClick={() => setImportOpen(true)} style={{ ...primaryBtn, background: 'white', color: '#667eea', border: '1.5px solid #667eea' }}>
-              <FileText size={12} /> 导入
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <button onClick={() => setImportOpen(true)} style={{ ...primaryBtn, background: 'white', color: '#667eea', border: '1.5px solid #667eea', whiteSpace: 'nowrap' }}>
+              <FileText size={12} /> 导入操作题
             </button>
-            <button onClick={openNewSingle} style={{ ...primaryBtn, background: 'white', color: '#666', border: '1.5px solid #ddd' }}>
+            <button onClick={openNewHtml} style={{ ...primaryBtn, background: 'white', color: '#0f6e56', border: '1.5px solid #0f6e56', whiteSpace: 'nowrap' }}>
+              <Code2 size={12} /> 导入 HTML 编程题
+            </button>
+            <button onClick={openNewSingle} style={{ ...primaryBtn, background: 'white', color: '#666', border: '1.5px solid #ddd', whiteSpace: 'nowrap' }}>
               <Plus size={12} /> 单题
             </button>
-            <button onClick={openNewScenario} style={primaryBtn}>
+            <button onClick={openNewScenario} style={{ ...primaryBtn, whiteSpace: 'nowrap' }}>
               <Plus size={12} /> 新建场景
             </button>
           </div>
@@ -460,15 +640,25 @@ export default function OperationQuestionsTab({ API, headers, initialGrade = '�
           <div style={{ textAlign: 'center', padding: 40, color: '#888' }}>加载中...</div>
         ) : (
           <div style={{ padding: '0 20px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {scenarios.length === 0 && looseItems.length === 0 && (
+            {!kindFilter && scenarios.length === 0 && looseItems.length === 0 && (
               <div style={{ textAlign: 'center', padding: 40, color: '#888' }}>
                 <Layers size={40} style={{ opacity: 0.3, marginBottom: 12 }} />
                 <p>这个范围里还没有操作题</p>
                 <p style={{ fontSize: 12 }}>点右上角「新建场景」，一个场景可以一次出 1 单选 + 1 连线 + 1 匹配 + 1 排序</p>
               </div>
             )}
+            {kindFilter && looseItems.length === 0 && (
+              <div style={{ textAlign: 'center', padding: 40, color: '#888' }}>
+                <p>这个范围里还没有{KIND_META[kindFilter]?.label || '该类题'}</p>
+                <p style={{ fontSize: 12 }}>
+                  {kindFilter === 'html_programming'
+                    ? '点右上角「导入 HTML 编程题」，上传挖空模板后逐空填答案'
+                    : '换一个题型或清除筛选再看看'}
+                </p>
+              </div>
+            )}
 
-            {scenarios.map(item => (
+            {!kindFilter && scenarios.map(item => (
               <ScenarioCard
                 key={item.id}
                 scenario={item}
@@ -499,6 +689,11 @@ export default function OperationQuestionsTab({ API, headers, initialGrade = '�
                           <td style={{ ...tdStyle, color: '#888' }}>{index + 1}</td>
                           <td style={tdStyle}>
                             <KindBadge kind={item.kind} />
+                            {item.kind === 'html_programming' && item.subitem_count ? (
+                              <span style={{ marginLeft: 6, fontSize: 11, color: '#7a828a' }}>
+                                {item.subitem_count} 空
+                              </span>
+                            ) : null}
                           </td>
                           <td style={{ ...tdStyle, color: '#555' }}>{item.unit_name}</td>
                           <td style={tdStyle}>
@@ -547,6 +742,20 @@ export default function OperationQuestionsTab({ API, headers, initialGrade = '�
           onChange={next => setSingle({ open: true, form: next })}
           onClose={() => setSingle({ open: false, form: null })}
           onSave={saveSingle}
+          saving={saving}
+          error={editorError}
+        />
+      )}
+
+      {htmlModal.open && htmlModal.form && (
+        <HtmlQuestionModal
+          form={htmlModal.form}
+          grade={grade}
+          sections={sections}
+          sectionLabel={sectionLabel}
+          onChange={next => setHtmlModal({ open: true, form: next })}
+          onClose={() => setHtmlModal({ open: false, form: null })}
+          onSave={saveHtml}
           saving={saving}
           error={editorError}
         />
@@ -1168,6 +1377,281 @@ function SingleQuestionModal({ form, grade, sections, sectionLabel, onChange, on
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
+          <button onClick={onClose} style={{ ...primaryBtn, background: '#f2f2f2', color: '#555' }}>取消</button>
+          <button onClick={onSave} disabled={saving} style={{ ...primaryBtn, opacity: saving ? 0.7 : 1 }}>
+            {saving ? <Loader size={13} /> : null} 保存
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * HTML 编程题的编辑弹窗（PRD 2026-12-08 第 4.1 节）。
+ *
+ * 流程固定成三步：上传模板 → 自动识别 ① 这类编号 → 逐空填参考答案。
+ * 老师不需要手写定位器；保存前服务端会再校验一遍编号唯一性和路径登记。
+ */
+function HtmlQuestionModal({ form, grade, sections, sectionLabel, onChange, onClose, onSave, saving, error }) {
+  const [question, setQuestion] = useState(form)
+  const [inspecting, setInspecting] = useState(false)
+  const [inspectError, setInspectError] = useState('')
+  const templateRef = useRef(null)
+  const zipRef = useRef(null)
+
+  const patch = (changes) => {
+    const next = { ...question, ...changes }
+    setQuestion(next)
+    onChange(next)
+  }
+
+  const patchBlank = (index, changes) => {
+    patch({
+      blanks: question.blanks.map((row, i) => (i === index ? { ...row, ...changes } : row)),
+    })
+  }
+
+  const pickTemplate = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setInspecting(true)
+    setInspectError('')
+    try {
+      const data = await inspectHtmlTemplate(file)
+      // 重新识别时按编号沿用已填内容，换个模板不至于把答案全清空
+      const previous = new Map((question.blanks || []).map(row => [row.marker, row]))
+      const blanks = (data.candidates || []).map(candidate => {
+        const old = previous.get(candidate.marker)
+        return {
+          marker: candidate.marker,
+          label: old?.label || '',
+          kind: old?.kind || candidate.kind_hint,
+          attribute: old?.attribute ?? candidate.attribute,
+          expected: old?.expected || '',
+          tag: candidate.tag,
+          preview: candidate.preview,
+        }
+      })
+      patch({ templateFile: file, templateName: data.template_name, blanks })
+      if (!blanks.length) {
+        setInspectError('模板里没有识别到 ① 这类编号。编号要独占整个元素文字或整个属性值，例如 <h1>①</h1>、<img src="②">')
+      }
+    } catch (err) {
+      setInspectError(err?.message || '模板识别失败')
+    } finally {
+      setInspecting(false)
+    }
+  }
+
+  const pickZip = (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (file) patch({ assetZipFile: file, removeZip: false })
+  }
+
+  return (
+    <div style={overlayStyle}>
+      <div style={{ background: 'white', borderRadius: 14, width: 900, maxWidth: '96vw', maxHeight: '92vh', overflowY: 'auto', padding: 22 }}>
+        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
+          <Code2 size={18} style={{ color: KIND_META.html_programming.color, marginRight: 6 }} />
+          <span style={{ fontSize: 16, fontWeight: 700, color: '#333' }}>
+            {form.id ? '编辑 HTML 编程题' : '导入 HTML 编程题'}
+          </span>
+          <span style={{ marginLeft: 10, fontSize: 12, color: '#999' }}>
+            学生本地改文件、只上传 HTML，服务端按空位判分
+          </span>
+          <button onClick={onClose} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#888' }}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: 10, marginBottom: 10 }}>
+          <div>
+            <label style={labelStyle}>小节 *</label>
+            <select value={question.unit} onChange={event => patch({ unit: event.target.value })} style={inputStyle}>
+              <option value="">请选择</option>
+              {sections.map(section => (
+                <option key={section.id} value={section.name}>{sectionLabel(section)}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label style={labelStyle}>年级</label>
+            <div style={{ ...inputStyle, background: '#f7f8fa', color: '#666' }}>{grade}</div>
+          </div>
+          <div>
+            <label style={labelStyle}>分值</label>
+            <input
+              type="number" min="1" max="100" value={question.score}
+              onChange={event => patch({ score: event.target.value })}
+              style={inputStyle}
+            />
+          </div>
+          <div>
+            <label style={labelStyle}>难度</label>
+            <select value={question.difficulty} onChange={event => patch({ difficulty: event.target.value })} style={inputStyle}>
+              {Object.entries(DIFFICULTY_LABEL).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div style={{ marginBottom: 12 }}>
+          <label style={labelStyle}>题干 * <span style={{ fontWeight: 400, color: '#999' }}>列出每空要做什么，Markdown 可用</span></label>
+          <textarea
+            value={question.text}
+            onChange={event => patch({ text: event.target.value })}
+            rows={4}
+            placeholder="例如：请把标题改成「白省好少年」，并给图片填上正确的相对路径。"
+            style={{ ...inputStyle, resize: 'vertical' }}
+          />
+        </div>
+
+        {/* 模板与空位识别 */}
+        <div style={{ border: '1.5px solid #d9e6e2', borderRadius: 10, padding: 12, marginBottom: 12, background: '#fbfdfc' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: question.blanks.length ? 10 : 0 }}>
+            <input ref={templateRef} type="file" accept=".html,.htm" onChange={pickTemplate} style={{ display: 'none' }} />
+            <button
+              type="button"
+              onClick={() => templateRef.current?.click()}
+              disabled={inspecting}
+              style={{ ...primaryBtn, background: 'white', color: '#0f6e56', border: '1.5px solid #0f6e56' }}
+            >
+              {inspecting ? <Loader size={12} /> : <Upload size={12} />}
+              {inspecting ? '识别中…' : (question.templateName ? '更换模板' : '上传模板')}
+            </button>
+            <span style={{ fontSize: 12, color: question.templateName ? '#0f6e56' : '#999', fontWeight: question.templateName ? 700 : 400 }}>
+              {question.templateName || '还没有上传模板'}
+              {question.revisionVersion ? `（当前 v${question.revisionVersion}）` : ''}
+            </span>
+            <span style={{ marginLeft: 'auto', fontSize: 12, color: '#7a828a' }}>
+              {question.blanks.length
+                ? <>识别到 <b>{question.blanks.length}</b> 个空位，在下面逐空填「参考答案」</>
+                : '上传模板后，下方会出现每个空位的「参考答案」输入框'}
+            </span>
+          </div>
+
+          {question.blanks.length > 0 && (
+            <div style={{ borderTop: '1px dashed #dbe7e3', paddingTop: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '52px 1.4fr 1fr 78px 1.6fr', gap: 6, fontSize: 11, fontWeight: 700, color: '#7a828a', marginBottom: 4 }}>
+                <span>编号</span><span>空位说明</span><span>检查</span><span>属性</span><span>参考答案 *</span>
+              </div>
+              {question.blanks.map((blank, index) => (
+                <div key={`${blank.marker}-${index}`} style={{ display: 'grid', gridTemplateColumns: '52px 1.4fr 1fr 78px 1.6fr', gap: 6, alignItems: 'center', marginBottom: 4 }}>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: '#0f6e56' }} title={blank.preview || ''}>{blank.marker}</span>
+                  <input
+                    value={blank.label}
+                    onChange={event => patchBlank(index, { label: event.target.value })}
+                    placeholder={blank.tag ? `<${blank.tag}>` : '如：主标题'}
+                    style={{ ...inputStyle, padding: '4px 7px' }}
+                  />
+                  <select
+                    value={blank.kind}
+                    onChange={event => patchBlank(index, { kind: event.target.value })}
+                    style={{ ...inputStyle, padding: '4px 7px' }}
+                  >
+                    {Object.entries(HTML_CHECK_LABEL).map(([value, text]) => (
+                      <option key={value} value={value}>{text}</option>
+                    ))}
+                  </select>
+                  <input
+                    value={blank.attribute}
+                    onChange={event => patchBlank(index, { attribute: event.target.value })}
+                    disabled={blank.kind === 'text'}
+                    placeholder={blank.kind === 'text' ? '—' : (blank.kind === 'css' ? 'background-color' : 'src')}
+                    style={{ ...inputStyle, padding: '4px 7px', background: blank.kind === 'text' ? '#f2f4f6' : 'white' }}
+                  />
+                  <input
+                    value={blank.expected}
+                    onChange={event => patchBlank(index, { expected: event.target.value })}
+                    placeholder={blank.kind === 'relative_path' ? 'images/student.jpg' : (blank.kind === 'css' ? '如：#f5f7fb 或 0.6' : '期望的文字或属性值')}
+                    style={{ ...inputStyle, padding: '4px 7px' }}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {inspectError && (
+            <div role="alert" style={{ marginTop: 8, padding: '6px 10px', borderRadius: 6, background: '#fff5e6', color: '#8a5a00', fontSize: 12, lineHeight: 1.6 }}>
+              {inspectError}
+            </div>
+          )}
+        </div>
+
+        {/* 素材下发说明 */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+          <div>
+            <label style={labelStyle}>桌面作业文件夹名</label>
+            <input
+              value={question.desktopFolder}
+              onChange={event => patch({ desktopFolder: event.target.value })}
+              placeholder="如：期末网页练习"
+              style={inputStyle}
+            />
+          </div>
+          <div>
+            <label style={labelStyle}>备用素材包（.zip，≤5 MB）</label>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input ref={zipRef} type="file" accept=".zip" onChange={pickZip} style={{ display: 'none' }} />
+              <button type="button" onClick={() => zipRef.current?.click()} style={{ ...smallBtn, padding: '5px 9px' }}>
+                选择 ZIP
+              </button>
+              <span style={{ fontSize: 12, color: '#7a828a' }}>
+                {question.assetZipFile?.name || question.zipName || '未上传'}
+              </span>
+              {(question.assetZipFile || question.zipName) && !question.removeZip && (
+                <button
+                  type="button"
+                  onClick={() => patch({ assetZipFile: null, removeZip: true, zipName: '' })}
+                  style={{ ...smallBtn, color: '#dc3545' }}
+                >
+                  移除
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ marginBottom: 10 }}>
+          <label style={labelStyle}>打开路径说明 <span style={{ fontWeight: 400, color: '#999' }}>写清从桌面打开哪个文件，学生照做即可</span></label>
+          <input
+            value={question.openHint}
+            onChange={event => patch({ openHint: event.target.value })}
+            placeholder="如：打开桌面的「期末网页练习」文件夹，双击 index.html"
+            style={inputStyle}
+          />
+        </div>
+
+        <div style={{ marginBottom: 10 }}>
+          <label style={labelStyle}>素材清单 <span style={{ fontWeight: 400, color: '#999' }}>一行一个相对路径，路径题只能指向这里登记的文件</span></label>
+          <textarea
+            value={question.assets}
+            onChange={event => patch({ assets: event.target.value })}
+            rows={3}
+            placeholder={'images/student.jpg'}
+            style={{ ...inputStyle, resize: 'vertical', fontFamily: 'monospace', fontSize: 12 }}
+          />
+        </div>
+
+        <div style={{ marginBottom: 10 }}>
+          <label style={labelStyle}>解析 <span style={{ fontWeight: 400, color: '#999' }}>交卷后才展示给学生</span></label>
+          <textarea
+            value={question.explanation}
+            onChange={event => patch({ explanation: event.target.value })}
+            rows={3}
+            style={{ ...inputStyle, resize: 'vertical' }}
+          />
+        </div>
+
+        {error && (
+          <div role="alert" style={{ marginTop: 4, padding: '8px 12px', borderRadius: 8, background: '#fdecec', color: '#a12c2c', fontSize: 12 }}>
+            {error}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 12 }}>
           <button onClick={onClose} style={{ ...primaryBtn, background: '#f2f2f2', color: '#555' }}>取消</button>
           <button onClick={onSave} disabled={saving} style={{ ...primaryBtn, opacity: saving ? 0.7 : 1 }}>
             {saving ? <Loader size={13} /> : null} 保存

@@ -93,4 +93,33 @@ describe('ReviewGroupCard', () => {
     expect(screen.getByText('✓ 正确答案')).toBeInTheDocument()
     expect(screen.queryByText(/你的：/)).not.toBeInTheDocument()
   })
+
+  it('HTML 题每个空都给参考答案，做对的空也显示应填内容', () => {
+    const group = groupReviews([
+      {
+        ...base,
+        item_id: 'h',
+        position: 5,
+        kind: 'html_programming',
+        scenario: null,
+        text: '补完 index.html 的 ①—⑤。',
+        is_correct: false,
+        ratio: 0.6,
+        earned: 6,
+        rows: [
+          { label: '① 标签页标题', your: '走近中国非遗', correct: '走近中国非遗', ok: true, picked: true, reason: '' },
+          { label: '② 网页背景颜色', your: '#ffffff', correct: '#f5f7fb', ok: false, picked: true, reason: 'background-color 的值与参考答案不一致' },
+        ],
+      },
+    ])[0]
+    render(<ReviewGroupCard group={group} mode="student" />)
+
+    // 做对的空也要给出应填值，学生才能照着核对自己的文件
+    expect(screen.getByText('应填')).toBeInTheDocument()
+    expect(screen.getByText('走近中国非遗', { selector: 'code' })).toBeInTheDocument()
+    // 做错的空：你填 → 应填 + 原因
+    expect(screen.getByText(/你填 #ffffff → 应填/)).toBeInTheDocument()
+    expect(screen.getByText('#f5f7fb', { selector: 'code' })).toBeInTheDocument()
+    expect(screen.getByText(/background-color 的值与参考答案不一致/)).toBeInTheDocument()
+  })
 })
