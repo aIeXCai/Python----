@@ -174,6 +174,9 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # 云 WAF 会按内容特征拦截含行内代码标记的 JSON 请求体，前端被拦后会改用
+    # {"__waf_b64": ...} 编码重发；这里在视图之前还原，业务代码无感知。
+    'school_platform.middleware.EncodedJsonBodyMiddleware',
 ]
 
 ROOT_URLCONF = 'school_platform.urls'

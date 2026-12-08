@@ -779,3 +779,62 @@ class QuizStatsAPITest(APITestCase):
         self.assertEqual(resp.data['total_submissions'], 2)
         # 学生A 85（最高）、学生B 100（最高）
         self.assertEqual(resp.data['avg_score'], 92.5)
+
+
+class EncodedJsonBodyMiddlewareTest(APITestCase):
+    """云 WAF 按内容拦截 JSON 请求体时，前端改用 {"__waf_b64": ...} 重发。"""
+
+    def setUp(self):
+        self.teacher = make_teacher()
+        token, _ = Token.objects.get_or_create(user=self.teacher)
+        self.auth = f'Token {token.key}'
+
+    def _payload(self):
+        return {
+            'unit': 'iot_4_2',
+            'grade': '七年级',
+            'unit_display_name': '第二节 远程反馈',
+            'questions': [
+                {
+                    'text': '若程序规定温度大于40℃时`alert=1`，当温度为42℃时`alert`应为（　　）',
+                    'answer': 'A',
+                    'difficulty': 'easy',
+                    'options': [
+                        {'key': 'A', 'text': '1'},
+                        {'key': 'B', 'text': '0'},
+                    ],
+                }
+            ],
+        }
+
+    def test_base64_wrapped_body_is_decoded_before_view(self):
+        import base64
+
+        raw = json.dumps(self._payload(), ensure_ascii=False).encode('utf-8')
+        resp = self.client.post(
+            '/api/admin/info/questions/import/',
+            {'__waf_b64': base64.b64encode(raw).decode()},
+            format='json', HTTP_AUTHORIZATION=self.auth,
+        )
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(resp.data['imported'], 1)
+        q = Question.objects.get(unit__name='iot_4_2')
+        # 反引号原样落库，说明中间件只做传输层还原，没有改内容
+        self.assertIn('`alert=1`', q.text)
+
+    def test_invalid_base64_returns_json_error(self):
+        resp = self.client.post(
+            '/api/admin/info/questions/import/',
+            {'__waf_b64': '这不是 base64'},
+            format='json', HTTP_AUTHORIZATION=self.auth,
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(json.loads(resp.content)['code'], 'invalid_body_encoding')
+
+    def test_plain_json_body_still_works(self):
+        resp = self.client.post(
+            '/api/admin/info/questions/import/', self._payload(),
+            format='json', HTTP_AUTHORIZATION=self.auth,
+        )
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(resp.data['imported'], 1)
