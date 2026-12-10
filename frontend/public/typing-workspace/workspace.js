@@ -310,6 +310,9 @@ const fraction = () => result ? result.progress : attempt ? clamp(correct / (Num
 const scoreFor = p => p >= 1 ? '100.0' : (Math.min(999, Math.floor(p*1000+0.5))/10).toFixed(1);
 const isHan = character => /\p{Unified_Ideograph}|〇/u.test(character);
 
+// 与后端 scoring.ENGLISH_CHARS_PER_WORD 同口径：词间空格不计分，故每词按 4 个计分字符折算。
+const ENGLISH_CHARS_PER_WORD = 4;
+
 function countInput() {
   correct = 0;
   matchedCharacters = 0;
@@ -320,11 +323,16 @@ function countInput() {
       typedCharacters++;
       if (character === expected[position]) {
         matchedCharacters++;
-        if (lang === 'en' || isHan(character)) correct++;
+        if (lang === 'en') {
+          // 空格不计分：原文词间空格谁按都是对的，计入等于送分。
+          if (!/\s/.test(character)) correct++;
+        } else if (isHan(character)) {
+          correct++;
+        }
       }
     });
   });
-  if (lang === 'en') correct /= 5;
+  if (lang === 'en') correct /= ENGLISH_CHARS_PER_WORD;
 }
 
 function renderRank(entries) {

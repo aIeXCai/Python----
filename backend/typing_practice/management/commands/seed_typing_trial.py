@@ -14,7 +14,8 @@ from typing_practice.models import Language, TypingArticle, TypingArticleRevisio
 SAMPLE_PATH = Path(__file__).resolve().parents[2] / 'samples' / 'original-v1.json'
 TRIAL_SPEEDS = {
     # 顺序为 基础 / 进阶 / 挑战；难度越高，速度线略低（文本更长更绕）。
-    # 英文按「每分钟 5 个字符算 1 词」计，2026-11-30 起进阶线由 16/18 提到 25 词/分。
+    # 英文按「每分钟 4 个非空格字符算 1 词」计（2026-12 起词间空格不计分），
+    # 2026-11-30 起进阶线由 16/18 提到 25 词/分。
     7: {Language.CHINESE: (26, 24, 22), Language.ENGLISH: (27, 25, 23)},
     8: {Language.CHINESE: (30, 28, 26), Language.ENGLISH: (27, 25, 23)},
 }

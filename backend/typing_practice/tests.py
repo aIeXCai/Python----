@@ -1,8 +1,10 @@
 import json
 from decimal import Decimal
+from fractions import Fraction
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
@@ -12,7 +14,8 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from .activities import chinese_random_articles, current_activity
 from .article_pool import FORMAL_BANK_SOURCE, require_article_pool
 from .models import TypingArticle, TypingArticleRevision, TypingSpeedRule
-from .scoring import progress_for, score_for, target_seconds
+from .scoring import english_words, progress_for, score_for, target_seconds
+from .workspace import calculate
 
 
 def bank_record(**changes):
@@ -181,10 +184,21 @@ class TypingScoringTests(SimpleTestCase):
     def test_equal_target_work_matches_across_speeds(self):
         short = target_seconds(language='zh', correct_count=120, target_per_minute=30)
         long = target_seconds(language='zh', correct_count=160, target_per_minute=40)
-        english = target_seconds(language='en', correct_count=400, target_per_minute=20)
+        english = target_seconds(language='en', correct_count=320, target_per_minute=20)
         self.assertEqual(short, long)
         self.assertEqual(short, english)
         self.assertEqual(score_for(progress_for(short)), Decimal('80.0'))
+
+    def test_english_counts_four_scored_characters_per_word(self):
+        """英文每词按 4 个计分字符折算（词间空格不计分，不参与进度）。"""
+        self.assertEqual(english_words(320), 80)
+        self.assertEqual(english_words(0), 0)
+        self.assertEqual(target_seconds(language='en', correct_count=1, target_per_minute=60), Fraction(1, 4))
+        # 少打 80 个非空格正确字符，进度就少 1 分钟，与中文 24 字/分同口径
+        self.assertEqual(
+            target_seconds(language='en', correct_count=400, target_per_minute=25),
+            target_seconds(language='zh', correct_count=96, target_per_minute=24),
+        )
 
     def test_sum_of_exact_target_work_at_summit_and_near_summit(self):
         a = target_seconds(language='zh', correct_count=53, target_per_minute=20)
@@ -193,3 +207,38 @@ class TypingScoringTests(SimpleTestCase):
         self.assertEqual(score_for(progress_for(Decimal('299.99'))), Decimal('99.9'))
         self.assertEqual(score_for(progress_for(0)), Decimal('0.0'))
         self.assertEqual(score_for(progress_for(600)), Decimal('100.0'))
+
+
+class TypingCalculateSpaceTests(SimpleTestCase):
+    """英文词间空格不计分：连按空格刷不出进度（2026-12 修复）。"""
+
+    body = 'the cat sat on the mat'
+
+    def count(self, typed, language='en'):
+        attempt = SimpleNamespace(
+            language=language,
+            activity=SimpleNamespace(languages={language: {'rule': {'target_per_minute': '25'}}}),
+        )
+        return calculate(attempt, [SimpleNamespace(body=self.body)], [{'text': typed, 'first': typed}])
+
+    def test_holding_space_scores_nothing(self):
+        count, accuracy, progress = self.count(' ' * len(self.body))
+        self.assertEqual(count, 0)
+        self.assertEqual(progress, 0)
+        self.assertLess(accuracy, 50)
+
+    def test_spaces_still_count_as_matched_for_accuracy(self):
+        """空格只是不计分，仍参与正确率：打对全文是 100% 而不是 80%。"""
+        count, accuracy, progress = self.count(self.body)
+        self.assertEqual(count, len(self.body.replace(' ', '')))
+        self.assertEqual(accuracy, 100)
+        self.assertGreater(progress, 0)
+
+    def test_chinese_characters_still_count_every_han_character(self):
+        body = '春眠不觉晓'
+        attempt = SimpleNamespace(
+            language='zh',
+            activity=SimpleNamespace(languages={'zh': {'rule': {'target_per_minute': '25'}}}),
+        )
+        count, _, _ = calculate(attempt, [SimpleNamespace(body=body)], [{'text': body, 'first': body}])
+        self.assertEqual(count, len(body))

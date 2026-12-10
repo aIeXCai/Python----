@@ -224,6 +224,27 @@ class TypingActivityTests(APITestCase):
             self.assertIsNone(TypingAttempt.objects.get(pk=attempt_id).active_student_id)
         self.assertNotEqual(second['id'], attempt_id)
 
+    def test_holding_space_earns_no_english_progress(self):
+        """连按空格刷分：英文词间空格不计分，纯空格提交进度必须是 0。"""
+        activity = self.publish(en={'mode': 'random', 'difficulty': '基础'}).data['id']
+        self.client.force_authenticate(self.alice)
+        started = self.start(self.alice, activity, 'en').data
+        body = ' '.join(started['article']['paragraphs'])
+        url = f"/api/typing/attempts/{started['id']}/sync/"
+        spaces = ' ' * len(body)
+        held = self.client.post(url, {'seq': 1, 'segments': [{'text': spaces, 'first': spaces}]}, format='json')
+        self.assertEqual(held.status_code, 200, held.data)
+        self.assertEqual(held.data['board'][0]['progress'], 0)
+        # 同样的篇目一字不差打一遍（换一名学生开新局，首次输入不可篡改），进度必须起来
+        self.client.force_authenticate(self.bob)
+        other = self.start(self.bob, activity, 'en').data
+        exact = self.client.post(
+            f"/api/typing/attempts/{other['id']}/sync/",
+            {'seq': 1, 'segments': [{'text': body, 'first': body}]}, format='json',
+        )
+        self.assertEqual(exact.status_code, 200, exact.data)
+        self.assertGreater(exact.data['board'][0]['progress'], 0)
+
     def test_board_shows_current_round_not_personal_best(self):
         """榜单只认本局：结算后停在最终值，重开一局立刻回到新局进度。"""
         activity = self.publish().data['id']

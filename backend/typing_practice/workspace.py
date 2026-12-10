@@ -9,7 +9,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from .activities import student_activities
 from .importing import is_han_character
 from .models import Language, TypingArticleRevision, TypingAttempt, TypingPointSubmission
-from .scoring import DURATION_SECONDS, progress_for, score_for, target_seconds
+from .scoring import DURATION_SECONDS, english_words, progress_for, score_for, target_seconds
 from .summits import record_award
 
 
@@ -26,10 +26,15 @@ def calculate(attempt, articles, segments):
         if not len(text) <= len(first) <= len(goal) or (index < len(segments) - 1 and len(text) != len(goal)):
             raise ValidationError('练习字位与原文不匹配。')
         for char, expected in zip(text, goal):
-            if char == expected:
-                matching += 1
-                if attempt.language == Language.ENGLISH or is_han_character(expected):
+            if char != expected:
+                continue
+            matching += 1
+            if attempt.language == Language.ENGLISH:
+                # 空格不计分：原文词间空格谁按都是对的，计入等于送分。
+                if not expected.isspace():
                     count += 1
+            elif is_han_character(expected):
+                count += 1
         typed += len(text)
     setup = attempt.activity.languages[attempt.language]
     progress = progress_for(target_seconds(
@@ -79,7 +84,8 @@ def finish(attempt, now):
     attempt.result = {
         'score': str(score), 'points': str(points), 'progress': float(progress),
         'altitude': altitude(setup['peak'], attempt.progress),
-        'speed': round(count / (5 if attempt.language == Language.ENGLISH else 1) / (elapsed_seconds / 60), 1),
+        'speed': round(float(english_words(count) if attempt.language == Language.ENGLISH else count)
+                       / (elapsed_seconds / 60), 1),
         'accuracy': accuracy, 'summit': progress == 1,
         'summit_seconds': summit_seconds(attempt) if progress == 1 else None,
     }
